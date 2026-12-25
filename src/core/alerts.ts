@@ -53,16 +53,16 @@ export async function requestNotificationPermission(): Promise<NotificationStatu
   }
 }
 
+export interface NotificationDeliveryResult {
+  ok: boolean;
+  via?: 'sw' | 'page';
+  reason?: string;
+}
+
 export function sendSystemNotification(title: string, body: string): boolean {
   if (getNotificationStatus() !== 'granted') return false;
-  try {
-    const notif = new Notification(title, {
-      body,
-      silent: true,
-      tag: 'productivity-metronome-round',
-      // Chromium 支持 renotify；通过类型安全方式传入
-      ...({ renotify: true } as NotificationOptions),
-    });
+  const tag = `productivity-metronome-${Date.now()}`;
+  const bindAutoClose = (notif: Notification) => {
     window.setTimeout(() => {
       try {
         notif.close();
@@ -70,10 +70,70 @@ export function sendSystemNotification(title: string, body: string): boolean {
         // 忽略关闭异常
       }
     }, 4500);
+  };
+  try {
+    const notif = new Notification(title, {
+      body,
+      silent: true,
+      tag,
+    });
+    bindAutoClose(notif);
     return true;
   } catch {
-    return false;
+    try {
+      const notif = new Notification(title, { body });
+      bindAutoClose(notif);
+      return true;
+    } catch {
+      return false;
+    }
   }
+}
+
+async function deliverSystemNotification(
+  title: string,
+  body: string,
+  tagPrefix: string
+): Promise<NotificationDeliveryResult> {
+  const status = getNotificationStatus();
+  if (status !== 'granted') {
+    return { ok: false, reason: status };
+  }
+
+  let swError = '';
+  try {
+    if ('serviceWorker' in navigator) {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (registration?.active) {
+        await registration.showNotification(title, {
+          body,
+          silent: true,
+          tag: `${tagPrefix}-${Date.now()}`,
+        });
+        return { ok: true, via: 'sw' };
+      }
+    }
+  } catch (err) {
+    swError = err instanceof Error ? err.message : String(err);
+  }
+
+  if (sendSystemNotification(title, body)) {
+    return { ok: true, via: 'page' };
+  }
+  return { ok: false, reason: swError || 'notification_api_failed' };
+}
+
+export async function sendRoundSystemNotification(title: string, body: string): Promise<boolean> {
+  const res = await deliverSystemNotification(title, body, 'productivity-metronome');
+  return res.ok;
+}
+
+/** Test path uses the active service worker API when available, falling back to page Notification. */
+export async function sendTestSystemNotification(
+  title: string,
+  body: string
+): Promise<NotificationDeliveryResult> {
+  return deliverSystemNotification(title, body, 'productivity-metronome-test');
 }
 
 /**
@@ -126,7 +186,7 @@ export function playSoftChime(volume: number = 0.45): boolean {
   }
 }
 
-export function dispatchRoundAlert(payload: RoundAlertPayload): AlertDispatchOutcome {
+export async function dispatchRoundAlert(payload: RoundAlertPayload): Promise<AlertDispatchOutcome> {
   const isCatchUp = (payload.catchUpCount ?? 0) > 1;
   const toastTitle = isCatchUp
     ? `已从后台补记 ${payload.catchUpCount} 轮`
@@ -139,7 +199,7 @@ export function dispatchRoundAlert(payload: RoundAlertPayload): AlertDispatchOut
   let playedSound = false;
 
   if (payload.mode === 'notify') {
-    sentSystemNotification = sendSystemNotification(toastTitle, toastDetail);
+    sentSystemNotification = await sendRoundSystemNotification(toastTitle, toastDetail);
   } else if (payload.mode === 'sound') {
     playedSound = playSoftChime(payload.soundVolume);
   }

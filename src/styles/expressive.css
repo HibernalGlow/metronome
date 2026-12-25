@@ -1264,6 +1264,22 @@ html[data-theme="dark"] .pm-dial-halo {
   transform: scale(0.98);
 }
 
+.pm-alert-test {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--m3-secondary-container) 32%, var(--m3-surface-low));
+}
+
+.pm-alert-test-title {
+  margin: 0 0 4px;
+  color: var(--m3-on-surface);
+  font-size: 1rem;
+  font-weight: 650;
+}
+
 .pm-alert-card-title {
   font-weight: 800;
   font-size: 0.98rem;

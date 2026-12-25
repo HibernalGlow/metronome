@@ -216,12 +216,16 @@ export default function App() {
 
         setPulseSeq((s) => s + 1);
 
-        const outcome = dispatchRoundAlert({
+        void dispatchRoundAlert({
           mode: cur.settings.alertMode,
           soundVolume: cur.settings.soundVolume,
           roundNumber: lastRound.roundNumber,
           todayCount,
           catchUpCount: result.completedRounds.length,
+        }).then((outcome) => {
+          if (cur.settings.alertMode === 'notify' && !outcome.sentSystemNotification) {
+            pushToast('系统通知未送达', '请在提醒测试区检查权限和浏览器通知设置');
+          }
         });
 
         if (result.completedRounds.length > 1) {
@@ -229,14 +233,19 @@ export default function App() {
           for (const ev of result.completedRounds) {
             countsByDate[ev.dateKey] = (countsByDate[ev.dateKey] ?? 0) + 1;
           }
-          pushToast(outcome.toastTitle, outcome.toastDetail, '撤销补记', () =>
+          pushToast(
+            result.completedRounds.length > 1 ? `已从后台补记 ${result.completedRounds.length} 轮` : `已完成第 ${lastRound.roundNumber} 轮`,
+            result.completedRounds.length > 1
+              ? `当前第 ${lastRound.roundNumber + 1} 轮 · 今日累计 ${todayCount} 份`
+              : `今日累计 ${todayCount} 份 · 已自动进入下一轮`,
+            '撤销补记', () =>
             undoCatchUp(
               addedRecords.map((r) => r.id),
               countsByDate
             )
           );
         } else {
-          pushToast(outcome.toastTitle, outcome.toastDetail);
+          pushToast(`已完成第 ${lastRound.roundNumber} 轮`, `今日累计 ${todayCount} 份 · 已自动进入下一轮`);
         }
       }
     },

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { dispatchRoundAlert } from './alerts';
+import { dispatchRoundAlert, sendTestSystemNotification } from './alerts';
 import {
   DEFAULT_PERIOD_MS,
   changePeriod,
@@ -129,16 +129,16 @@ describe('MetronomeEngine zero-drift invariants', () => {
 });
 
 describe('AlertEngine silent guarantee & Storage backup', () => {
-  it('never instantiates AudioContext in silent or notify mode', () => {
+  it('never instantiates AudioContext in silent or notify mode', async () => {
     const audioSpy = vi.fn();
     vi.stubGlobal('AudioContext', audioSpy);
-    const silentRes = dispatchRoundAlert({
+    const silentRes = await dispatchRoundAlert({
       mode: 'silent',
       soundVolume: 0.5,
       roundNumber: 1,
       todayCount: 1,
     });
-    const notifyRes = dispatchRoundAlert({
+    const notifyRes = await dispatchRoundAlert({
       mode: 'notify',
       soundVolume: 0.5,
       roundNumber: 2,
@@ -148,6 +148,31 @@ describe('AlertEngine silent guarantee & Storage backup', () => {
     expect(silentRes.sentSystemNotification).toBe(false);
     expect(notifyRes.playedSound).toBe(false);
     expect(audioSpy).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it('falls back to page Notification when service worker is inactive or throws', async () => {
+    const audioSpy = vi.fn();
+    const pageNotifSpy = vi.fn().mockImplementation(() => ({ close: vi.fn() }));
+    Object.assign(pageNotifSpy, { permission: 'granted' });
+    const getRegSpy = vi.fn().mockResolvedValueOnce({ active: null, showNotification: vi.fn() }).mockRejectedValueOnce(new Error('sw unavailable'));
+
+    vi.stubGlobal('AudioContext', audioSpy);
+    vi.stubGlobal('Notification', pageNotifSpy);
+    vi.stubGlobal('window', { Notification: pageNotifSpy, setTimeout });
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: getRegSpy } });
+
+    const res1 = await sendTestSystemNotification('测试1', '内容1');
+    expect(res1.ok).toBe(true);
+    expect(res1.via).toBe('page');
+    expect(pageNotifSpy).toHaveBeenCalledTimes(1);
+
+    const res2 = await sendTestSystemNotification('测试2', '内容2');
+    expect(res2.ok).toBe(true);
+    expect(res2.via).toBe('page');
+    expect(pageNotifSpy).toHaveBeenCalledTimes(2);
+    expect(audioSpy).not.toHaveBeenCalled();
+
     vi.unstubAllGlobals();
   });
 

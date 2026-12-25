@@ -5,7 +5,7 @@ import {
   getNotificationStatus,
   playSoftChime,
   requestNotificationPermission,
-  sendSystemNotification,
+  sendTestSystemNotification,
 } from '../core/alerts';
 import { MAX_PERIOD_MS, MIN_PERIOD_MS } from '../core/engine';
 import type { Settings } from '../core/storage';
@@ -109,13 +109,40 @@ export function SettingsView({
     }
   };
 
-  const handleTestNotif = () => {
-    const sent = sendSystemNotification('工作节拍器测试通知', '每轮结束时将发送类似静音提醒，不会播放声音。');
-    if (sent) {
-      onNotifyToast('已发送测试通知');
-    } else {
-      onNotifyToast('无法发送系统通知', '请先授权或改用静默应用内提示');
+  const handleTestNotif = async () => {
+    const res = await sendTestSystemNotification('工作节拍器测试通知', '测试成功。每轮结束时将发送类似静音提醒，不会播放声音。');
+    const currentStatus = getNotificationStatus();
+    setNotifStatus(currentStatus);
+    if (res.ok) {
+      onNotifyToast(
+        '测试通知已发送',
+        res.via === 'sw'
+          ? '已通过 Service Worker 投递到系统通知中心'
+          : '已通过页面通知接口发送；若未弹窗请检查系统免打扰或浏览器通知开关'
+      );
+      return;
     }
+    if (currentStatus === 'default') {
+      onNotifyToast('尚未授予通知权限', '请先点击「开启系统通知权限」后再测试');
+    } else if (currentStatus === 'denied') {
+      onNotifyToast('通知权限已被阻止', '请在浏览器地址栏站点设置中允许通知后重试');
+    } else if (currentStatus === 'unsupported') {
+      onNotifyToast('当前浏览器不支持系统通知', '仍可使用应用内提示或声音模式');
+    } else {
+      onNotifyToast('测试通知发送失败', res.reason || '请检查系统通知权限与浏览器站点设置');
+    }
+  };
+
+  const handleTestCurrentAlert = () => {
+    if (settings.alertMode === 'notify') {
+      void handleTestNotif();
+      return;
+    }
+    if (settings.alertMode === 'sound') {
+      onNotifyToast(playSoftChime(settings.soundVolume) ? '提示音测试完成' : '当前环境无法播放音频');
+      return;
+    }
+    onNotifyToast('当前是静默模式', '切换到通知或声音模式后可测试提醒');
   };
 
   const handlePickFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -253,23 +280,26 @@ export function SettingsView({
             ))}
           </div>
 
-          {settings.alertMode === 'notify' ? (
+          <div className="pm-alert-test">
+            <div>
+              <h3 className="pm-alert-test-title">提醒测试区</h3>
+              <p className="pm-setting-desc">立即验证当前提醒模式。系统通知需要浏览器允许此站点发送通知。</p>
+            </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+              <button type="button" className="pm-tonal-pill" onClick={handleTestCurrentAlert}>测试当前模式</button>
               <span className="pm-status-chip" data-status={notifStatus === 'granted' ? 'running' : 'idle'}>
-                {NOTIF_LABEL[notifStatus]}
+                系统通知：{NOTIF_LABEL[notifStatus]}
               </span>
               {notifStatus === 'default' ? (
                 <button type="button" className="pm-tonal-pill" onClick={handleRequestNotif}>
                   开启系统通知权限
                 </button>
               ) : null}
-              {notifStatus === 'granted' ? (
-                <button type="button" className="pm-tonal-pill" onClick={handleTestNotif}>
-                  发送测试通知
-                </button>
-              ) : null}
+              <button type="button" className="pm-tonal-pill" onClick={handleTestNotif}>测试系统通知</button>
             </div>
-          ) : null}
+            {notifStatus === 'denied' ? <p className="pm-setting-desc">权限已被浏览器拒绝。请在地址栏的站点设置中将通知改为允许。</p> : null}
+            {notifStatus === 'unsupported' ? <p className="pm-setting-desc">此浏览器不提供网页系统通知，应用内提示仍可使用。</p> : null}
+          </div>
 
           {settings.alertMode === 'sound' ? (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', alignItems: 'center' }}>
