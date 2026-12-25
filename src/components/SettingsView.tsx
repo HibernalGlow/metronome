@@ -1,0 +1,494 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  type AlertMode,
+  type NotificationStatus,
+  getNotificationStatus,
+  playSoftChime,
+  requestNotificationPermission,
+  sendSystemNotification,
+} from '../core/alerts';
+import { MAX_PERIOD_MS, MIN_PERIOD_MS } from '../core/engine';
+import type { Settings } from '../core/storage';
+import { COLOR_PRESETS, type ColorPresetId, type ThemeMode } from '../core/theme';
+import { formatClockTime, formatPeriodLabel } from '../core/time';
+import { IconDownload, IconTrash, IconUpload } from './Icons';
+
+interface SettingsViewProps {
+  settings: Settings;
+  systemAccentAvailable: boolean;
+  resolvedSeed: string;
+  storageAvailable: boolean;
+  hasUnsavedChanges: boolean;
+  lastSavedAt: number | null;
+  onChangePeriodMs: (ms: number) => void;
+  onUpdateSettings: (patch: Partial<Settings>) => void;
+  onSaveNow: () => void;
+  onExportBackup: () => void;
+  onImportBackup: (rawText: string, mode: 'merge' | 'replace') => void;
+  onClearAllData: () => void;
+  onNotifyToast: (title: string, detail?: string) => void;
+}
+
+const PRESET_SECONDS = [
+  { label: '30秒', ms: 30_000 },
+  { label: '1分', ms: 60_000 },
+  { label: '2分', ms: 120_000 },
+  { label: '3分', ms: 180_000 },
+  { label: '5分', ms: 300_000 },
+];
+
+const NOTIF_LABEL: Record<NotificationStatus, string> = {
+  granted: '已授权系统通知',
+  denied: '通知权限已被浏览器阻止',
+  default: '尚未授权',
+  unsupported: '当前环境不支持系统通知，自动使用应用内提示',
+};
+
+export function SettingsView({
+  settings,
+  systemAccentAvailable,
+  resolvedSeed,
+  storageAvailable,
+  hasUnsavedChanges,
+  lastSavedAt,
+  onChangePeriodMs,
+  onUpdateSettings,
+  onSaveNow,
+  onExportBackup,
+  onImportBackup,
+  onClearAllData,
+  onNotifyToast,
+}: SettingsViewProps) {
+  const totalSec = Math.round(settings.periodMs / 1000);
+  const [customMin, setCustomMin] = useState(String(Math.floor(totalSec / 60)));
+  const [customSec, setCustomSec] = useState(String(totalSec % 60));
+  const [durationError, setDurationError] = useState<string | null>(null);
+
+  const [notifStatus, setNotifStatus] = useState<NotificationStatus>(() => getNotificationStatus());
+  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
+  const [clearArmed, setClearArmed] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const s = Math.round(settings.periodMs / 1000);
+    setCustomMin(String(Math.floor(s / 60)));
+    setCustomSec(String(s % 60));
+    setDurationError(null);
+  }, [settings.periodMs]);
+
+  useEffect(() => {
+    if (!clearArmed) return;
+    const t = window.setTimeout(() => setClearArmed(false), 5000);
+    return () => window.clearTimeout(t);
+  }, [clearArmed]);
+
+  const handleApplyCustomDuration = () => {
+    const m = Number.parseInt(customMin || '0', 10);
+    const s = Number.parseInt(customSec || '0', 10);
+    if (!Number.isFinite(m) || !Number.isFinite(s) || m < 0 || s < 0) {
+      setDurationError('请输入非负整数分钟或秒数。');
+      return;
+    }
+    const ms = (m * 60 + s) * 1000;
+    if (ms < MIN_PERIOD_MS || ms > MAX_PERIOD_MS) {
+      setDurationError('周期时长须在 1 秒至 180 分钟之间。');
+      return;
+    }
+    setDurationError(null);
+    onChangePeriodMs(ms);
+    onNotifyToast('已更新默认周期', formatPeriodLabel(ms));
+  };
+
+  const handleRequestNotif = async () => {
+    const res = await requestNotificationPermission();
+    setNotifStatus(res);
+    if (res === 'granted') {
+      onNotifyToast('已开启系统通知权限');
+    } else if (res === 'denied') {
+      onNotifyToast('通知权限被阻止', '请在浏览器地址栏站点设置中手动允许');
+    }
+  };
+
+  const handleTestNotif = () => {
+    const sent = sendSystemNotification('工作节拍器测试通知', '每轮结束时将发送类似静音提醒，不会播放声音。');
+    if (sent) {
+      onNotifyToast('已发送测试通知');
+    } else {
+      onNotifyToast('无法发送系统通知', '请先授权或改用静默应用内提示');
+    }
+  };
+
+  const handlePickFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onImportBackup(reader.result, importMode);
+      }
+    };
+    reader.onerror = () => {
+      onNotifyToast('读取文件失败', '请重新选择有效的 JSON 备份文件');
+    };
+    reader.readAsText(file, 'utf-8');
+  };
+
+  const targetPace = (3_600_000 / settings.periodMs).toFixed(1);
+
+  return (
+    <section className="pm-view" aria-label="设置">
+      <div className="pm-page-header">
+        <div>
+          <h1 className="pm-page-title">设置</h1>
+          <p className="pm-page-sub">调整周期时长、提醒方式、外观与本地数据</p>
+        </div>
+      </div>
+
+      <div className="pm-settings-stack">
+        {/* 默认周期时长 */}
+        <div className="pm-setting-card">
+          <div>
+            <h2 className="pm-card-title">默认周期时长</h2>
+            <p className="pm-setting-desc tabular-nums">
+              当前每轮 {formatPeriodLabel(settings.periodMs)}（理论节奏约 {targetPace} 份/小时）。修改后会平滑切换至新周期，不产生虚假完成轮次。
+            </p>
+          </div>
+
+          <div className="pm-connected-group" role="group" aria-label="快捷周期预设">
+            {PRESET_SECONDS.map((preset) => (
+              <button
+                key={preset.ms}
+                type="button"
+                className="pm-connected-btn"
+                aria-pressed={settings.periodMs === preset.ms}
+                onClick={() => {
+                  onChangePeriodMs(preset.ms);
+                  onNotifyToast('已更新默认周期', preset.label);
+                }}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="pm-custom-duration">
+            <label className="pm-field">
+              <span>分钟</span>
+              <input
+                className="pm-input tabular-nums"
+                type="number"
+                min={0}
+                max={180}
+                inputMode="numeric"
+                value={customMin}
+                onChange={(e) => setCustomMin(e.target.value)}
+              />
+            </label>
+            <label className="pm-field">
+              <span>秒</span>
+              <input
+                className="pm-input tabular-nums"
+                type="number"
+                min={0}
+                max={59}
+                inputMode="numeric"
+                value={customSec}
+                onChange={(e) => setCustomSec(e.target.value)}
+              />
+            </label>
+            <button type="button" className="pm-tonal-pill" onClick={handleApplyCustomDuration}>
+              应用自定义时长
+            </button>
+          </div>
+          {durationError ? (
+            <p className="pm-setting-desc" style={{ color: 'var(--m3-error)' }}>
+              {durationError}
+            </p>
+          ) : null}
+        </div>
+
+        {/* 自动提醒模式 */}
+        <div className="pm-setting-card">
+          <div>
+            <h2 className="pm-card-title">自动提醒模式</h2>
+            <p className="pm-setting-desc">
+              任何模式下均不弹出阻断确认框、不播放持续闹铃、不震动，也不自动停止或进入休息阶段。
+            </p>
+          </div>
+
+          <div className="pm-alert-cards" role="radiogroup" aria-label="提醒模式选择">
+            {(
+              [
+                {
+                  id: 'silent' as AlertMode,
+                  title: '静默模式（默认）',
+                  body: '仅更新界面与完成数量，并显示一条轻量应用内提示，绝不发声。',
+                },
+                {
+                  id: 'notify' as AlertMode,
+                  title: '通知模式',
+                  body: '每轮结束发送静音系统通知，不播放声音，需主动授权通知权限。',
+                },
+                {
+                  id: 'sound' as AlertMode,
+                  title: '声音模式',
+                  body: '每轮结束播放一次短促柔和提示音（约 0.12 秒），非持续闹铃。',
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={settings.alertMode === opt.id}
+                className="pm-alert-card"
+                onClick={() => onUpdateSettings({ alertMode: opt.id })}
+              >
+                <span className="pm-alert-card-title">
+                  <span>{opt.title}</span>
+                </span>
+                <span className="pm-alert-card-body">{opt.body}</span>
+              </button>
+            ))}
+          </div>
+
+          {settings.alertMode === 'notify' ? (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+              <span className="pm-status-chip" data-status={notifStatus === 'granted' ? 'running' : 'idle'}>
+                {NOTIF_LABEL[notifStatus]}
+              </span>
+              {notifStatus === 'default' ? (
+                <button type="button" className="pm-tonal-pill" onClick={handleRequestNotif}>
+                  开启系统通知权限
+                </button>
+              ) : null}
+              {notifStatus === 'granted' ? (
+                <button type="button" className="pm-tonal-pill" onClick={handleTestNotif}>
+                  发送测试通知
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {settings.alertMode === 'sound' ? (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', alignItems: 'center' }}>
+              <label className="pm-field" style={{ flexDirection: 'row', alignItems: 'center', gap: '10px' }}>
+                <span className="tabular-nums">音量 {Math.round(settings.soundVolume * 100)}%</span>
+                <input
+                  className="pm-slider"
+                  type="range"
+                  min={0.05}
+                  max={1}
+                  step={0.05}
+                  value={settings.soundVolume}
+                  onChange={(e) => onUpdateSettings({ soundVolume: Number(e.target.value) })}
+                />
+              </label>
+              <button
+                type="button"
+                className="pm-tonal-pill"
+                onClick={() => {
+                  const ok = playSoftChime(settings.soundVolume);
+                  if (!ok) onNotifyToast('当前环境无法播放音频');
+                }}
+              >
+                试听提示音
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        {/* 主题与动态色彩 */}
+        <div className="pm-setting-card">
+          <div>
+            <h2 className="pm-card-title">主题与动态色彩</h2>
+            <p className="pm-setting-desc">
+              使用 Material 3 Expressive（2025 规范）色彩算法实时生成整套浅色与深色语义色板。
+            </p>
+          </div>
+
+          <div className="pm-connected-group" role="group" aria-label="外观主题">
+            {(
+              [
+                ['system', '跟随系统'],
+                ['light', '浅色'],
+                ['dark', '深色'],
+              ] as Array<[ThemeMode, string]>
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                className="pm-connected-btn"
+                aria-pressed={settings.themeMode === mode}
+                onClick={() => onUpdateSettings({ themeMode: mode })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="pm-swatch-row">
+            <button
+              type="button"
+              className="pm-swatch-btn"
+              aria-pressed={settings.colorPreset === 'system'}
+              onClick={() => onUpdateSettings({ colorPreset: 'system' })}
+            >
+              <span className="pm-swatch-dot" style={{ background: systemAccentAvailable ? resolvedSeed : '#78b99a' }} />
+              <span>系统强调色</span>
+            </button>
+
+            {COLOR_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="pm-swatch-btn"
+                aria-pressed={settings.colorPreset === preset.id}
+                onClick={() => onUpdateSettings({ colorPreset: preset.id as ColorPresetId })}
+              >
+                <span className="pm-swatch-dot" style={{ background: preset.seed }} />
+                <span>{preset.name}</span>
+              </button>
+            ))}
+
+            <label className="pm-swatch-btn" style={{ paddingRight: '14px' }}>
+              <input
+                type="color"
+                className="pm-color-picker"
+                value={settings.customSeed}
+                aria-label="选择自定义种子颜色"
+                onChange={(e) =>
+                  onUpdateSettings({
+                    colorPreset: 'custom',
+                    customSeed: e.target.value,
+                  })
+                }
+              />
+              <span>自定义</span>
+            </label>
+          </div>
+
+          {settings.colorPreset === 'system' && !systemAccentAvailable ? (
+            <p className="pm-setting-desc">
+              当前浏览器未暴露可彩度识别的系统强调色，已自动回退到“浅葱青瓷”默认色板。
+            </p>
+          ) : null}
+        </div>
+
+        {/* 自动保存与数据导入导出 */}
+        <div className="pm-setting-card">
+          <div className="pm-switch-row">
+            <div>
+              <h2 className="pm-card-title">自动保存</h2>
+              <p className="pm-setting-desc tabular-nums">
+                {!storageAvailable
+                  ? '当前浏览器禁止本地存储，本次仅保存在内存中。'
+                  : lastSavedAt
+                    ? `最近保存于 ${formatClockTime(lastSavedAt)}${hasUnsavedChanges ? '（有未保存修改）' : ''}`
+                    : '更改后自动写入 localStorage 与 IndexedDB。'}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.autoSave}
+              aria-label="自动保存开关"
+              className="pm-switch"
+              onClick={() => onUpdateSettings({ autoSave: !settings.autoSave })}
+            >
+              <span className="pm-switch-thumb" />
+            </button>
+          </div>
+
+          {!settings.autoSave ? (
+            <div>
+              <button type="button" className="pm-tonal-pill" onClick={onSaveNow}>
+                立即保存当前数据
+              </button>
+            </div>
+          ) : null}
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+            <button type="button" className="pm-tonal-pill" onClick={onExportBackup}>
+              <IconDownload />
+              <span>导出备份（JSON）</span>
+            </button>
+
+            <div className="pm-connected-group" role="group" aria-label="导入方式">
+              <button
+                type="button"
+                className="pm-connected-btn"
+                style={{ minHeight: '42px', padding: '0 14px', fontSize: '0.86rem' }}
+                aria-pressed={importMode === 'merge'}
+                onClick={() => setImportMode('merge')}
+              >
+                合并导入
+              </button>
+              <button
+                type="button"
+                className="pm-connected-btn"
+                style={{ minHeight: '42px', padding: '0 14px', fontSize: '0.86rem' }}
+                aria-pressed={importMode === 'replace'}
+                onClick={() => setImportMode('replace')}
+              >
+                覆盖导入
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="pm-tonal-pill"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <IconUpload />
+              <span>选择备份文件导入</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              style={{ display: 'none' }}
+              onChange={handlePickFile}
+            />
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+            <button
+              type="button"
+              className="pm-danger-pill"
+              data-armed={clearArmed ? 'true' : 'false'}
+              onClick={() => {
+                if (!clearArmed) {
+                  setClearArmed(true);
+                  return;
+                }
+                setClearArmed(false);
+                onClearAllData();
+              }}
+            >
+              <IconTrash />
+              <span>{clearArmed ? '再次点击确认清空全部记录' : '清空统计数据'}</span>
+            </button>
+            {clearArmed ? (
+              <button type="button" className="pm-tonal-pill" onClick={() => setClearArmed(false)}>
+                取消
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {/* 本地隐私与浏览器限制说明 */}
+        <div className="pm-note-card">
+          <strong>本地存储与浏览器后台限制说明</strong>
+          <br />
+          1. 所有计时状态、统计数据与历史记录仅保存在当前浏览器本地（localStorage 与 IndexedDB），不会上传至任何服务器或云端。
+          <br />
+          2. 切换标签页或最小化浏览器时，计时基于绝对时间戳计算并辅以内联后台心跳，恢复后不会累计计时漂移；刷新页面可自动恢复未完成的计时状态。
+          <br />
+          3. 受浏览器安全策略限制，<strong>关闭标签页或彻底退出浏览器后无法持续后台计时</strong>。重新打开页面时会保留先前进度，并提示中断时长供您按需补记。
+        </div>
+      </div>
+    </section>
+  );
+}
