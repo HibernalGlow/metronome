@@ -14,6 +14,7 @@ import {
   syncTimer,
 } from './core/engine';
 import { startHeartbeat } from './core/heartbeat';
+import { usePwaInstall } from './core/pwa';
 import {
   type AppDataState,
   type CompletionRecord,
@@ -92,6 +93,7 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [sleepGap, setSleepGap] = useState<SleepGapEvent | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const pwa = usePwaInstall();
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(
     initialBoot.data.updatedAt > 0 ? initialBoot.data.updatedAt : null
   );
@@ -278,7 +280,9 @@ export default function App() {
       const meta = applyDynamicTheme(
         data.settings.themeMode,
         data.settings.colorPreset,
-        data.settings.customSeed
+        data.settings.customSeed,
+        data.settings.visualStyle,
+        data.settings.dotAccent
       );
       setThemeMeta(meta);
     };
@@ -287,7 +291,13 @@ export default function App() {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     mq.addEventListener('change', update);
     return () => mq.removeEventListener('change', update);
-  }, [data.settings.themeMode, data.settings.colorPreset, data.settings.customSeed]);
+  }, [
+    data.settings.themeMode,
+    data.settings.colorPreset,
+    data.settings.customSeed,
+    data.settings.visualStyle,
+    data.settings.dotAccent,
+  ]);
 
   // 后台心跳、可见性切换、关闭前同步持久化与多标签页同步
   useEffect(() => {
@@ -629,6 +639,7 @@ export default function App() {
         isDark={themeMeta.isDark}
         onToggleTheme={handleToggleTheme}
         isRunning={data.timer.status === 'running'}
+        visualStyle={data.settings.visualStyle}
       >
         <RecoveryBanner
           sleepGap={sleepGap}
@@ -641,6 +652,7 @@ export default function App() {
             timerRef={timerRef}
             timerState={data.timer}
             alertMode={data.settings.alertMode}
+            visualStyle={data.settings.visualStyle}
             todayCount={todayCount}
             todayBaseActiveMs={todayBaseActiveMs}
             pulseSeq={pulseSeq}
@@ -658,6 +670,7 @@ export default function App() {
             daily={data.daily}
             records={data.records}
             periodMs={data.settings.periodMs}
+            visualStyle={data.settings.visualStyle}
             todayCount={todayCount}
             todayActiveMs={todayBaseActiveMs}
             onManualAdd={handleManualAdd}
@@ -672,6 +685,7 @@ export default function App() {
             storageAvailable={storageAvailable}
             hasUnsavedChanges={hasUnsavedChanges}
             lastSavedAt={lastSavedAt}
+            pwa={pwa}
             onChangePeriodMs={handleChangePeriodMs}
             onUpdateSettings={handleUpdateSettings}
             onSaveNow={handleSaveNow}

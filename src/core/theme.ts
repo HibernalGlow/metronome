@@ -8,6 +8,15 @@ import {
 } from '@material/material-color-utilities';
 import type { DynamicColor } from '@material/material-color-utilities';
 
+import {
+  type DotAccentId,
+  type VisualStyle,
+  generateDotMatrixTokens,
+} from './dotMatrixTheme';
+
+export type { DotAccentId, VisualStyle };
+export { generateDotMatrixTokens };
+
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type ColorPresetId = 'celadon' | 'jade' | 'cobalt' | 'amber' | 'berry' | 'system' | 'custom';
 
@@ -148,16 +157,32 @@ export function getResolvedIsDark(mode: ThemeMode): boolean {
 export function applyDynamicTheme(
   mode: ThemeMode,
   preset: ColorPresetId,
-  customSeed: string
+  customSeed: string,
+  visualStyle: VisualStyle = 'expressive',
+  dotAccent: DotAccentId = 'red'
 ): { isDark: boolean; seed: string; systemAvailable: boolean } {
-  const { seed, systemAvailable } = resolveSeedColor(preset, customSeed);
-  const light = generateSchemeTokens(seed, false);
-  const dark = generateSchemeTokens(seed, true);
   const isDark = getResolvedIsDark(mode);
+  const { seed, systemAvailable } =
+    visualStyle === 'dotmatrix'
+      ? {
+          seed: dotAccent === 'red' ? '#d71921' : isDark ? '#f4f4f2' : '#111111',
+          systemAvailable: false,
+        }
+      : resolveSeedColor(preset, customSeed);
+  const light =
+    visualStyle === 'dotmatrix'
+      ? generateDotMatrixTokens(false, dotAccent)
+      : generateSchemeTokens(seed, false);
+  const dark =
+    visualStyle === 'dotmatrix'
+      ? generateDotMatrixTokens(true, dotAccent)
+      : generateSchemeTokens(seed, true);
   const active = isDark ? dark : light;
 
   const root = document.documentElement;
   root.dataset.theme = isDark ? 'dark' : 'light';
+  root.dataset.style = visualStyle;
+  root.dataset.dotAccent = dotAccent;
   for (const [cssVar, value] of Object.entries(active)) {
     root.style.setProperty(cssVar, value);
   }
@@ -170,7 +195,7 @@ export function applyDynamicTheme(
   try {
     localStorage.setItem(
       THEME_CACHE_KEY,
-      JSON.stringify({ mode, preset, seed, light, dark })
+      JSON.stringify({ mode, style: visualStyle, dotAccent, preset, seed, light, dark })
     );
   } catch {
     // 忽略受限存储

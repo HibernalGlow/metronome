@@ -1,17 +1,38 @@
 {
+  "id": "/metronome/",
   "name": "工作节拍器",
   "short_name": "节拍器",
-  "description": "用于高频重复性工作的轻量级循环节拍计时器",
+  "description": "用于高频重复性工作的轻量级循环节拍计时器，支持零漂移计时、离线使用、Material 柔和与 Nothing 点阵主题。",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f3f6f3",
-  "theme_color": "#1d5943",
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#111113",
+  "theme_color": "#111113",
+  "categories": ["productivity", "utilities"],
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='56' fill='%231d5943'/%3E%3Ccircle cx='96' cy='96' r='56' fill='none' stroke='%23d4f2e2' stroke-width='16' stroke-dasharray='260 92' stroke-linecap='round' transform='rotate(-90 96 96)'/%3E%3Ccircle cx='96' cy='96' r='14' fill='%23f5d08a'/%3E%3C/svg%3E",
+      "src": "./icons/icon-192.png",
       "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     }

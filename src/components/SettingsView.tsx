@@ -8,8 +8,15 @@ import {
   sendTestSystemNotification,
 } from '../core/alerts';
 import { MAX_PERIOD_MS, MIN_PERIOD_MS } from '../core/engine';
+import type { PwaInstallState } from '../core/pwa';
 import type { Settings } from '../core/storage';
-import { COLOR_PRESETS, type ColorPresetId, type ThemeMode } from '../core/theme';
+import {
+  COLOR_PRESETS,
+  type ColorPresetId,
+  type DotAccentId,
+  type ThemeMode,
+  type VisualStyle,
+} from '../core/theme';
 import { formatClockTime, formatPeriodLabel } from '../core/time';
 import { IconDownload, IconTrash, IconUpload } from './Icons';
 
@@ -20,6 +27,7 @@ interface SettingsViewProps {
   storageAvailable: boolean;
   hasUnsavedChanges: boolean;
   lastSavedAt: number | null;
+  pwa: PwaInstallState;
   onChangePeriodMs: (ms: number) => void;
   onUpdateSettings: (patch: Partial<Settings>) => void;
   onSaveNow: () => void;
@@ -51,6 +59,7 @@ export function SettingsView({
   storageAvailable,
   hasUnsavedChanges,
   lastSavedAt,
+  pwa,
   onChangePeriodMs,
   onUpdateSettings,
   onSaveNow,
@@ -329,81 +338,138 @@ export function SettingsView({
           ) : null}
         </div>
 
-        {/* 主题与动态色彩 */}
+        {/* 主题与外观 */}
         <div className="pm-setting-card">
           <div>
-            <h2 className="pm-card-title">主题与动态色彩</h2>
+            <h2 className="pm-card-title">主题与外观</h2>
             <p className="pm-setting-desc">
-              使用 Material 3 Expressive（2025 规范）色彩算法实时生成整套浅色与深色语义色板。
+              {settings.visualStyle === 'dotmatrix'
+                ? 'Nothing 点阵风格：极简黑白灰硬件质感、60 点环形表盘与 5×7 LED 点阵数字，可选经典红点或纯黑白矩阵。'
+                : '使用 Material 3 Expressive（2025 规范）色彩算法实时生成整套浅色与深色语义色板。'}
             </p>
           </div>
 
-          <div className="pm-connected-group" role="group" aria-label="外观主题">
-            {(
-              [
-                ['system', '跟随系统'],
-                ['light', '浅色'],
-                ['dark', '深色'],
-              ] as Array<[ThemeMode, string]>
-            ).map(([mode, label]) => (
-              <button
-                key={mode}
-                type="button"
-                className="pm-connected-btn"
-                aria-pressed={settings.themeMode === mode}
-                onClick={() => onUpdateSettings({ themeMode: mode })}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="pm-style-group">
+            <span className="pm-field" style={{ gap: '8px' }}>
+              <span>界面风格</span>
+              <div className="pm-connected-group" role="group" aria-label="界面风格">
+                {(
+                  [
+                    ['expressive', 'Material 柔和'],
+                    ['dotmatrix', 'Nothing 点阵'],
+                  ] as Array<[VisualStyle, string]>
+                ).map(([style, label]) => (
+                  <button
+                    key={style}
+                    type="button"
+                    className="pm-connected-btn"
+                    aria-pressed={settings.visualStyle === style}
+                    onClick={() => onUpdateSettings({ visualStyle: style })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </span>
+
+            <span className="pm-field" style={{ gap: '8px' }}>
+              <span>明暗模式</span>
+              <div className="pm-connected-group" role="group" aria-label="明暗模式">
+                {(
+                  [
+                    ['system', '跟随系统'],
+                    ['light', '浅色'],
+                    ['dark', '深色'],
+                  ] as Array<[ThemeMode, string]>
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    className="pm-connected-btn"
+                    aria-pressed={settings.themeMode === mode}
+                    onClick={() => onUpdateSettings({ themeMode: mode })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </span>
           </div>
 
-          <div className="pm-swatch-row">
-            <button
-              type="button"
-              className="pm-swatch-btn"
-              aria-pressed={settings.colorPreset === 'system'}
-              onClick={() => onUpdateSettings({ colorPreset: 'system' })}
-            >
-              <span className="pm-swatch-dot" style={{ background: systemAccentAvailable ? resolvedSeed : '#78b99a' }} />
-              <span>系统强调色</span>
-            </button>
+          {settings.visualStyle === 'dotmatrix' ? (
+            <div className="pm-swatch-row" role="group" aria-label="点阵强调色">
+              {(
+                [
+                  { id: 'red' as DotAccentId, label: '经典红点', bg: '#d71921' },
+                  {
+                    id: 'mono' as DotAccentId,
+                    label: '纯黑白矩阵',
+                    bg: 'linear-gradient(135deg, #111111 50%, #f4f4f2 50%)',
+                  },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className="pm-swatch-btn"
+                  aria-pressed={settings.dotAccent === opt.id}
+                  onClick={() => onUpdateSettings({ dotAccent: opt.id })}
+                >
+                  <span className="pm-swatch-dot" style={{ background: opt.bg }} />
+                  <span>{opt.label}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <>
+              <div className="pm-swatch-row">
+                <button
+                  type="button"
+                  className="pm-swatch-btn"
+                  aria-pressed={settings.colorPreset === 'system'}
+                  onClick={() => onUpdateSettings({ colorPreset: 'system' })}
+                >
+                  <span className="pm-swatch-dot" style={{ background: systemAccentAvailable ? resolvedSeed : '#78b99a' }} />
+                  <span>系统强调色</span>
+                </button>
 
-            {COLOR_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                className="pm-swatch-btn"
-                aria-pressed={settings.colorPreset === preset.id}
-                onClick={() => onUpdateSettings({ colorPreset: preset.id as ColorPresetId })}
-              >
-                <span className="pm-swatch-dot" style={{ background: preset.seed }} />
-                <span>{preset.name}</span>
-              </button>
-            ))}
+                {COLOR_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className="pm-swatch-btn"
+                    aria-pressed={settings.colorPreset === preset.id}
+                    onClick={() => onUpdateSettings({ colorPreset: preset.id as ColorPresetId })}
+                  >
+                    <span className="pm-swatch-dot" style={{ background: preset.seed }} />
+                    <span>{preset.name}</span>
+                  </button>
+                ))}
 
-            <label className="pm-swatch-btn" style={{ paddingRight: '14px' }}>
-              <input
-                type="color"
-                className="pm-color-picker"
-                value={settings.customSeed}
-                aria-label="选择自定义种子颜色"
-                onChange={(e) =>
-                  onUpdateSettings({
-                    colorPreset: 'custom',
-                    customSeed: e.target.value,
-                  })
-                }
-              />
-              <span>自定义</span>
-            </label>
-          </div>
+                <label className="pm-swatch-btn" style={{ paddingRight: '14px' }}>
+                  <input
+                    type="color"
+                    className="pm-color-picker"
+                    value={settings.customSeed}
+                    aria-label="选择自定义种子颜色"
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        colorPreset: 'custom',
+                        customSeed: e.target.value,
+                      })
+                    }
+                  />
+                  <span>自定义</span>
+                </label>
+              </div>
 
-          {settings.colorPreset === 'system' && !systemAccentAvailable ? (
-            <p className="pm-setting-desc">
-              当前浏览器未暴露可彩度识别的系统强调色，已自动回退到“浅葱青瓷”默认色板。
-            </p>
-          ) : null}
+              {settings.colorPreset === 'system' && !systemAccentAvailable ? (
+                <p className="pm-setting-desc">
+                  当前浏览器未暴露可彩度识别的系统强调色，已自动回退到“浅葱青瓷”默认色板。
+                </p>
+              ) : null}
+            </>
+          )}
         </div>
 
         {/* 自动保存与数据导入导出 */}
@@ -503,6 +569,54 @@ export function SettingsView({
             {clearArmed ? (
               <button type="button" className="pm-tonal-pill" onClick={() => setClearArmed(false)}>
                 取消
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        {/* 安装为桌面/手机应用（PWA） */}
+        <div className="pm-setting-card">
+          <div className="pm-switch-row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <div style={{ flex: '1 1 240px' }}>
+              <h2 className="pm-card-title">安装为桌面/手机应用（PWA）</h2>
+              <p className="pm-setting-desc">
+                {pwa.isStandalone
+                  ? '已作为独立应用运行，支持断网离线打开与原生全屏体验。'
+                  : pwa.canInstall
+                    ? '可一键安装到桌面或主屏幕，断网也可随时打开并使用完整计时功能。'
+                    : pwa.isIosSafari
+                      ? '在 Safari 底部点击「分享」→「添加到主屏幕」，即可像原生 App 一样全屏离线使用。'
+                      : '可通过浏览器地址栏右侧安装图标或浏览器菜单将本页安装为独立离线应用。'}
+              </p>
+            </div>
+            {pwa.isStandalone ? (
+              <span className="pm-status-chip" data-status="running">
+                <span className="pm-status-dot" />
+                <span>已安装 · 离线可用</span>
+              </span>
+            ) : pwa.canInstall ? (
+              <button
+                type="button"
+                className="pm-tonal-pill"
+                style={{
+                  background: 'var(--m3-primary)',
+                  color: 'var(--m3-on-primary)',
+                  borderColor: 'var(--m3-primary)',
+                }}
+                onClick={() => {
+                  void pwa.promptInstall().then((outcome) => {
+                    if (outcome === 'accepted') {
+                      onNotifyToast('已添加到设备', '可从桌面或主屏幕直接离线打开');
+                    } else if (outcome === 'dismissed') {
+                      onNotifyToast('已取消安装');
+                    } else {
+                      onNotifyToast('当前浏览器暂不支持一键安装', '请通过浏览器菜单手动添加到主屏幕');
+                    }
+                  });
+                }}
+              >
+                <IconDownload />
+                <span>安装到设备</span>
               </button>
             ) : null}
           </div>

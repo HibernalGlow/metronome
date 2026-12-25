@@ -1,3 +1,5 @@
+import type { VisualStyle } from '../core/theme';
+import { DotMatrixBrandMark } from './DotMatrix';
 import {
   IconBrandMark,
   IconMoon,
@@ -15,6 +17,7 @@ interface NavShellProps {
   isDark: boolean;
   onToggleTheme: () => void;
   isRunning: boolean;
+  visualStyle: VisualStyle;
   children: React.ReactNode;
 }
 
@@ -30,13 +33,14 @@ export function NavShell({
   isDark,
   onToggleTheme,
   isRunning,
+  visualStyle,
   children,
 }: NavShellProps) {
   return (
     <div className="pm-shell">
       <aside className="pm-rail" aria-label="主导航">
         <div className="pm-rail-brand" data-running={isRunning ? 'true' : 'false'} title="工作节拍器">
-          <IconBrandMark />
+          {visualStyle === 'dotmatrix' ? <DotMatrixBrandMark /> : <IconBrandMark />}
         </div>
 
         <nav className="pm-rail-nav" aria-label="页面切换">

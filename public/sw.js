@@ -1,10 +1,21 @@
-const CACHE_NAME = 'pm-metronome-v2';
+const CACHE_NAME = 'pm-metronome-v3';
+const PRECACHE_URLS = [
+  './',
+  './manifest.webmanifest',
+  './icons/icon.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+  './icons/apple-touch-icon.png',
+];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(['./', './manifest.webmanifest']).catch(() => undefined);
+      return Promise.all(
+        PRECACHE_URLS.map((url) => cache.add(url).catch(() => undefined))
+      );
     })
   );
 });

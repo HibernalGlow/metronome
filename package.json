@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.30.1",
   "description": "工作节拍器 — 轻量级高频重复工作节拍计时器（Material 3 Expressive）",
   "scripts": {
     "dev": "vite --host 127.0.0.1",

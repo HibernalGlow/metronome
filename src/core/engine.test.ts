@@ -17,6 +17,7 @@ import {
   getBucketCount,
   parseAndApplyBackup,
 } from './storage';
+import { generateDotMatrixTokens } from './dotMatrixTheme';
 import { formatCountdown, getLocalDateKey, splitRangeByLocalDay } from './time';
 
 describe('MetronomeEngine zero-drift invariants', () => {
@@ -201,5 +202,52 @@ describe('AlertEngine silent guarantee & Storage backup', () => {
       expect(getBucketCount(merged.data.daily['2026-12-24'])).toBe(5);
     }
     expect(parseAndApplyBackup('{bad-json', base, 'merge').ok).toBe(false);
+  });
+
+  it('generates Nothing dot-matrix palettes and preserves visualStyle across backups', () => {
+    const darkRed = generateDotMatrixTokens(true, 'red');
+    expect(darkRed['--m3-surface']).toBe('#000000');
+    expect(darkRed['--m3-primary']).toBe('#d71921');
+
+    const lightRed = generateDotMatrixTokens(false, 'red');
+    expect(lightRed['--m3-surface']).toBe('#f2f2ef');
+    expect(lightRed['--m3-primary']).toBe('#d71921');
+
+    const darkMono = generateDotMatrixTokens(true, 'mono');
+    expect(darkMono['--m3-primary']).toBe('#f4f4f2');
+
+    const base = {
+      timer: createInitialTimerState(120_000),
+      settings: {
+        ...createDefaultSettings(),
+        visualStyle: 'dotmatrix' as const,
+        dotAccent: 'mono' as const,
+      },
+      daily: {},
+      records: [],
+      updatedAt: 1000,
+    };
+    const payload = buildBackupPayload(base);
+    const restored = parseAndApplyBackup(JSON.stringify(payload), { ...base, settings: createDefaultSettings() }, 'replace');
+    expect(restored.ok).toBe(true);
+    if (restored.ok) {
+      expect(restored.data.settings.visualStyle).toBe('dotmatrix');
+      expect(restored.data.settings.dotAccent).toBe('mono');
+    }
+
+    // Legacy backup without visualStyle/dotAccent falls back to defaults cleanly
+    const legacyRaw = JSON.stringify({
+      app: 'productivity-metronome',
+      version: 1,
+      settings: { periodMs: 120_000, alertMode: 'silent', themeMode: 'dark' },
+      daily: {},
+      records: [],
+    });
+    const legacyRestored = parseAndApplyBackup(legacyRaw, base, 'replace');
+    expect(legacyRestored.ok).toBe(true);
+    if (legacyRestored.ok) {
+      expect(legacyRestored.data.settings.visualStyle).toBe('expressive');
+      expect(legacyRestored.data.settings.dotAccent).toBe('red');
+    }
   });
 });

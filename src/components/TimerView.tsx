@@ -1,7 +1,16 @@
 import { useEffect, useRef } from 'react';
 import type { AlertMode } from '../core/alerts';
 import { type TimerState, getTimerSnapshot } from '../core/engine';
+import type { VisualStyle } from '../core/theme';
 import { formatAvgDuration, formatCountdown, formatDurationCompact, formatPeriodLabel } from '../core/time';
+import {
+  DotMatrixCornerPattern,
+  DotMatrixCountdown,
+  DotMatrixDial,
+  DotMatrixDigits,
+  updateDotMatrixCountdown,
+  updateDotMatrixDial,
+} from './DotMatrix';
 import {
   IconChevronRight,
   IconMinus,
@@ -27,6 +36,7 @@ interface TimerViewProps {
   timerRef: React.MutableRefObject<TimerState>;
   timerState: TimerState;
   alertMode: AlertMode;
+  visualStyle: VisualStyle;
   todayCount: number;
   todayBaseActiveMs: number;
   pulseSeq: number;
@@ -44,6 +54,7 @@ export function TimerView({
   timerRef,
   timerState,
   alertMode,
+  visualStyle,
   todayCount,
   todayBaseActiveMs,
   pulseSeq,
@@ -58,11 +69,18 @@ export function TimerView({
 }: TimerViewProps) {
   const progressCircleRef = useRef<SVGCircleElement | null>(null);
   const dotGroupRef = useRef<SVGGElement | null>(null);
+  const dotDialRef = useRef<SVGSVGElement | null>(null);
+  const dotCountdownRef = useRef<SVGSVGElement | null>(null);
+  const lastDotTextRef = useRef<string>('');
+  const lastDotUrgentRef = useRef<boolean>(false);
   const countdownTextRef = useRef<HTMLParagraphElement | null>(null);
   const haloRef = useRef<HTMLDivElement | null>(null);
   const activeTimeRef = useRef<HTMLParagraphElement | null>(null);
   const speedRef = useRef<HTMLParagraphElement | null>(null);
   const avgHintRef = useRef<HTMLParagraphElement | null>(null);
+
+  const isDotMatrix = visualStyle === 'dotmatrix';
+  const isLongFormat = timerState.periodMs >= 3_600_000;
 
   const todayCountRef = useRef(todayCount);
   const todayBaseActiveRef = useRef(todayBaseActiveMs);
@@ -71,22 +89,38 @@ export function TimerView({
 
   // 在 60fps 下直接操作 SVG 与数字节点 DOM，避免 React 每帧重渲染
   useEffect(() => {
+    lastDotTextRef.current = '';
     const paint = () => {
       const state = timerRef.current;
       const now = Date.now();
       const snap = getTimerSnapshot(state, now);
       const urgent = state.status === 'running' && snap.remainingMs <= 10_000;
+      const formatted = formatCountdown(snap.remainingMs, snap.periodMs);
 
-      if (progressCircleRef.current) {
-        const dashOffset = RING_CIRCUMFERENCE * (1 - snap.progressRemaining);
-        progressCircleRef.current.style.strokeDashoffset = dashOffset.toFixed(2);
-        progressCircleRef.current.dataset.urgent = urgent ? 'true' : 'false';
-      }
+      if (isDotMatrix) {
+        updateDotMatrixDial(
+          dotDialRef.current,
+          snap.progressRemaining,
+          urgent,
+          state.status === 'running'
+        );
+        if (formatted !== lastDotTextRef.current || urgent !== lastDotUrgentRef.current) {
+          updateDotMatrixCountdown(dotCountdownRef.current, formatted, urgent);
+          lastDotTextRef.current = formatted;
+          lastDotUrgentRef.current = urgent;
+        }
+      } else {
+        if (progressCircleRef.current) {
+          const dashOffset = RING_CIRCUMFERENCE * (1 - snap.progressRemaining);
+          progressCircleRef.current.style.strokeDashoffset = dashOffset.toFixed(2);
+          progressCircleRef.current.dataset.urgent = urgent ? 'true' : 'false';
+        }
 
-      if (dotGroupRef.current) {
-        const angleDeg = snap.progressRemaining * 360 - 90;
-        dotGroupRef.current.setAttribute('transform', `rotate(${angleDeg.toFixed(2)} 160 160)`);
-        dotGroupRef.current.style.opacity = snap.progressRemaining > 0.015 ? '1' : '0';
+        if (dotGroupRef.current) {
+          const angleDeg = snap.progressRemaining * 360 - 90;
+          dotGroupRef.current.setAttribute('transform', `rotate(${angleDeg.toFixed(2)} 160 160)`);
+          dotGroupRef.current.style.opacity = snap.progressRemaining > 0.015 ? '1' : '0';
+        }
       }
 
       if (haloRef.current) {
@@ -94,7 +128,7 @@ export function TimerView({
       }
 
       if (countdownTextRef.current) {
-        countdownTextRef.current.textContent = formatCountdown(snap.remainingMs, snap.periodMs);
+        countdownTextRef.current.textContent = formatted;
       }
 
       // 动态更新今日累计工时与效率指标，使页面始终鲜活
@@ -133,7 +167,7 @@ export function TimerView({
     };
     rafId = window.requestAnimationFrame(loop);
     return () => window.cancelAnimationFrame(rafId);
-  }, [timerRef, timerState, todayCount, todayBaseActiveMs]);
+  }, [timerRef, timerState, todayCount, todayBaseActiveMs, isDotMatrix, isLongFormat]);
 
   const snap = getTimerSnapshot(timerState, Date.now());
   const isRunning = timerState.status === 'running';
@@ -172,39 +206,64 @@ export function TimerView({
             key={pulseSeq}
             data-pulse={pulseSeq > 0 ? 'true' : 'false'}
           >
-            <ExpressiveHalo running={isRunning} urgent={urgentNow} />
-            <svg className="pm-dial-svg" viewBox="0 0 320 320" role="img" aria-label="当前周期环形倒计时">
-              <circle className="pm-dial-track" cx="160" cy="160" r={RING_RADIUS} />
-              <circle
-                ref={progressCircleRef}
-                className="pm-dial-progress"
-                cx="160"
-                cy="160"
-                r={RING_RADIUS}
-                strokeDasharray={RING_CIRCUMFERENCE}
-                strokeDashoffset={RING_CIRCUMFERENCE * (1 - snap.progressRemaining)}
-                transform="rotate(-90 160 160)"
-                data-urgent={urgentNow ? 'true' : 'false'}
+            {isDotMatrix ? (
+              <DotMatrixDial
+                svgRef={dotDialRef}
+                initialProgress={snap.progressRemaining}
+                urgent={urgentNow}
+                running={isRunning}
               />
-              <g ref={dotGroupRef} transform={`rotate(${(snap.progressRemaining * 360 - 90).toFixed(2)} 160 160)`}>
-                <circle
-                  className="pm-dial-dot"
-                  cx={160 + RING_RADIUS}
-                  cy="160"
-                  r="4"
-                  data-urgent={urgentNow ? 'true' : 'false'}
-                />
-              </g>
-            </svg>
+            ) : (
+              <>
+                <ExpressiveHalo running={isRunning} urgent={urgentNow} />
+                <svg className="pm-dial-svg" viewBox="0 0 320 320" role="img" aria-label="当前周期环形倒计时">
+                  <circle className="pm-dial-track" cx="160" cy="160" r={RING_RADIUS} />
+                  <circle
+                    ref={progressCircleRef}
+                    className="pm-dial-progress"
+                    cx="160"
+                    cy="160"
+                    r={RING_RADIUS}
+                    strokeDasharray={RING_CIRCUMFERENCE}
+                    strokeDashoffset={RING_CIRCUMFERENCE * (1 - snap.progressRemaining)}
+                    transform="rotate(-90 160 160)"
+                    data-urgent={urgentNow ? 'true' : 'false'}
+                  />
+                  <g ref={dotGroupRef} transform={`rotate(${(snap.progressRemaining * 360 - 90).toFixed(2)} 160 160)`}>
+                    <circle
+                      className="pm-dial-dot"
+                      cx={160 + RING_RADIUS}
+                      cy="160"
+                      r="4"
+                      data-urgent={urgentNow ? 'true' : 'false'}
+                    />
+                  </g>
+                </svg>
+              </>
+            )}
 
             <div className="pm-dial-center">
               <div className="pm-status-chip" data-status={timerState.status}>
                 <span className="pm-status-dot" />
                 <span>{statusText}</span>
               </div>
-              <p ref={countdownTextRef} className="pm-countdown-text tabular-nums">
-                {formatCountdown(snap.remainingMs, snap.periodMs)}
-              </p>
+              {isDotMatrix ? (
+                <>
+                  <DotMatrixCountdown
+                    slotCount={isLongFormat ? 7 : 5}
+                    initialText={formatCountdown(snap.remainingMs, snap.periodMs)}
+                    urgent={urgentNow}
+                    svgRef={dotCountdownRef}
+                  />
+                  <p ref={countdownTextRef} className="pm-countdown-text pm-sr-only tabular-nums">
+                    {formatCountdown(snap.remainingMs, snap.periodMs)}
+                  </p>
+                </>
+              ) : (
+                <p ref={countdownTextRef} className="pm-countdown-text tabular-nums">
+                  {formatCountdown(snap.remainingMs, snap.periodMs)}
+                </p>
+              )}
               <p className="pm-dial-meta tabular-nums">
                 每轮 {formatPeriodLabel(snap.periodMs)} · 本次 {snap.sessionCompletedRounds} 轮
               </p>
@@ -247,10 +306,23 @@ export function TimerView({
 
         <div className="pm-side-col">
           <div className="pm-count-tile">
-            <ExpressiveClover />
+            {isDotMatrix ? <DotMatrixCornerPattern /> : <ExpressiveClover />}
             <p className="pm-tile-label">今日完成数量</p>
             <div className="pm-count-figure">
-              <span className="pm-count-value tabular-nums">{todayCount}</span>
+              {isDotMatrix ? (
+                <>
+                  <DotMatrixDigits
+                    value={String(todayCount)}
+                    dotRadius={2.6}
+                    pitch={7}
+                    gap={5.2}
+                    className="pm-dot-count-svg"
+                  />
+                  <span className="pm-count-value pm-sr-only tabular-nums">{todayCount}</span>
+                </>
+              ) : (
+                <span className="pm-count-value tabular-nums">{todayCount}</span>
+              )}
               <span className="pm-count-unit">份</span>
             </div>
             <div className="pm-count-actions">

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#111113" />
+  <circle cx="256" cy="256" r="176" fill="none" stroke="#2b2b30" stroke-width="6" stroke-dasharray="6 18" />
+  <!-- 12 micro tick marks -->
+  <circle cx="256" cy="96" r="10" fill="#d71921" />
+  <circle cx="336" cy="117.4" r="7" fill="#52525b" />
+  <circle cx="394.6" cy="176" r="7" fill="#52525b" />
+  <circle cx="416" cy="256" r="8" fill="#9a9aa0" />
+  <circle cx="394.6" cy="336" r="7" fill="#52525b" />
+  <circle cx="336" cy="394.6" r="7" fill="#52525b" />
+  <circle cx="256" cy="416" r="8" fill="#9a9aa0" />
+  <circle cx="176" cy="394.6" r="7" fill="#52525b" />
+  <circle cx="117.4" cy="336" r="7" fill="#52525b" />
+  <circle cx="96" cy="256" r="8" fill="#9a9aa0" />
+  <circle cx="117.4" cy="176" r="7" fill="#52525b" />
+  <circle cx="176" cy="117.4" r="7" fill="#52525b" />
+  <!-- Crisp segmented circular arc -->
+  <circle
+    cx="256"
+    cy="256"
+    r="128"
+    fill="none"
+    stroke="#f4f4f2"
+    stroke-width="34"
+    stroke-dasharray="586 220"
+    stroke-linecap="round"
+    transform="rotate(-90 256 256)"
+  />
+  <!-- Nothing Red center pulse dot -->
+  <circle cx="256" cy="256" r="36" fill="#d71921" />
+</svg>

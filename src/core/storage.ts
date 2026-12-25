@@ -5,7 +5,7 @@ import {
   clampPeriodMs,
   createInitialTimerState,
 } from './engine';
-import type { ColorPresetId, ThemeMode } from './theme';
+import type { ColorPresetId, DotAccentId, ThemeMode, VisualStyle } from './theme';
 import { getLocalDateKey } from './time';
 
 export type RecordType = 'auto' | 'manual_add' | 'manual_sub';
@@ -15,6 +15,8 @@ export interface Settings {
   alertMode: AlertMode;
   soundVolume: number;
   themeMode: ThemeMode;
+  visualStyle: VisualStyle;
+  dotAccent: DotAccentId;
   colorPreset: ColorPresetId;
   customSeed: string;
   autoSave: boolean;
@@ -75,6 +77,8 @@ export function createDefaultSettings(): Settings {
     alertMode: 'silent',
     soundVolume: 0.45,
     themeMode: 'system',
+    visualStyle: 'expressive',
+    dotAccent: 'red',
     colorPreset: 'celadon',
     customSeed: '#78b99a',
     autoSave: true,
@@ -101,6 +105,8 @@ function sanitizeSettings(raw: unknown): Settings {
   const obj = raw as Partial<Settings>;
   const validModes: AlertMode[] = ['silent', 'notify', 'sound'];
   const validThemes: ThemeMode[] = ['system', 'light', 'dark'];
+  const validStyles: VisualStyle[] = ['expressive', 'dotmatrix'];
+  const validDotAccents: DotAccentId[] = ['red', 'mono'];
   const validPresets: ColorPresetId[] = [
     'celadon',
     'jade',
@@ -118,6 +124,10 @@ function sanitizeSettings(raw: unknown): Settings {
         ? Math.max(0.05, Math.min(1, obj.soundVolume))
         : def.soundVolume,
     themeMode: obj.themeMode && validThemes.includes(obj.themeMode) ? obj.themeMode : def.themeMode,
+    visualStyle:
+      obj.visualStyle && validStyles.includes(obj.visualStyle) ? obj.visualStyle : def.visualStyle,
+    dotAccent:
+      obj.dotAccent && validDotAccents.includes(obj.dotAccent) ? obj.dotAccent : def.dotAccent,
     colorPreset:
       obj.colorPreset && validPresets.includes(obj.colorPreset) ? obj.colorPreset : def.colorPreset,
     customSeed:

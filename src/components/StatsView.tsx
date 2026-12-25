@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { type CompletionRecord, type DailyBucket, getBucketCount } from '../core/storage';
+import type { VisualStyle } from '../core/theme';
 import {
   formatAvgDuration,
   formatClockTime,
@@ -8,12 +9,14 @@ import {
   getLastNDaysInfo,
   getLocalDateKey,
 } from '../core/time';
+import { DotMatrixDigits } from './DotMatrix';
 import { IconTrash } from './Icons';
 
 interface StatsViewProps {
   daily: Record<string, DailyBucket>;
   records: CompletionRecord[];
   periodMs: number;
+  visualStyle: VisualStyle;
   todayCount: number;
   todayActiveMs: number;
   onManualAdd: () => void;
@@ -47,6 +50,7 @@ export function StatsView({
   daily,
   records,
   periodMs,
+  visualStyle,
   todayCount,
   todayActiveMs,
   onManualAdd,
@@ -55,6 +59,7 @@ export function StatsView({
 }: StatsViewProps) {
   const [filter, setFilter] = useState<FilterRange>('today');
   const [selectedDayIdx, setSelectedDayIdx] = useState(6);
+  const isDotMatrix = visualStyle === 'dotmatrix';
 
   const days = useMemo(() => {
     const infos = getLastNDaysInfo(7);
@@ -81,14 +86,26 @@ export function StatsView({
   const chartInnerH = CHART_H - PAD_TOP - PAD_BOTTOM;
   const slotW = chartInnerW / days.length;
   const barW = Math.min(44, slotW * 0.56);
+  const dotCols = 4;
+  const dotRows = 14;
+  const dotStepX = 10;
+  const dotStepY = 9.5;
+  const dotR = 2.75;
+  const dotYBottom = PAD_TOP + chartInnerH - 5;
+  const dotYTop = dotYBottom - (dotRows - 1) * dotStepY;
 
   const barGeometry = days.map((d, idx) => {
     const cx = PAD_LEFT + slotW * idx + slotW / 2;
     const ratio = d.count / maxCount;
     const h = d.count > 0 ? Math.max(8, ratio * chartInnerH) : 3;
     const y = PAD_TOP + chartInnerH - h;
-    const lineY = PAD_TOP + chartInnerH - ratio * chartInnerH;
-    return { ...d, cx, x: cx - barW / 2, y, h, lineY };
+    const litRows = d.count === 0 ? 0 : Math.max(1, Math.round(ratio * dotRows));
+    const lineY = isDotMatrix
+      ? litRows === 0
+        ? dotYBottom
+        : dotYBottom - (litRows - 1) * dotStepY - 7
+      : PAD_TOP + chartInnerH - ratio * chartInnerH;
+    return { ...d, cx, x: cx - barW / 2, y, h, lineY, litRows };
   });
 
   const trendPath = buildSmoothLinePath(barGeometry.map((b) => ({ x: b.cx, y: b.lineY })));
@@ -131,8 +148,22 @@ export function StatsView({
             </div>
           </div>
           <div className="pm-kpi-row">
-            <span className="pm-kpi-number tabular-nums">
-              {todayCount} <span style={{ fontSize: '1.1rem' }}>份</span>
+            <span className="pm-kpi-number tabular-nums pm-kpi-figure-inline">
+              {isDotMatrix ? (
+                <>
+                  <DotMatrixDigits
+                    value={String(todayCount)}
+                    dotRadius={2.4}
+                    pitch={6.4}
+                    gap={4.8}
+                    className="pm-dot-kpi-svg"
+                  />
+                  <span className="pm-sr-only">{todayCount}</span>
+                </>
+              ) : (
+                todayCount
+              )}{' '}
+              <span style={{ fontSize: '1.1rem' }}>份</span>
             </span>
             <span className="pm-mini-hint tabular-nums">工时 {formatDurationCompact(todayActiveMs)}</span>
           </div>
@@ -140,8 +171,25 @@ export function StatsView({
 
         <div className="pm-kpi-card pm-kpi-secondary">
           <span className="pm-tile-label">每小时效率</span>
-          <span className="pm-kpi-number tabular-nums">
-            {speedPerHour !== null ? speedPerHour.toFixed(1) : '—'}
+          <span className="pm-kpi-number tabular-nums pm-kpi-figure-inline">
+            {isDotMatrix ? (
+              <>
+                <DotMatrixDigits
+                  value={speedPerHour !== null ? speedPerHour.toFixed(1) : '—'}
+                  dotRadius={2.2}
+                  pitch={5.8}
+                  gap={4.4}
+                  className="pm-dot-kpi-svg pm-dot-kpi-svg-sm"
+                />
+                <span className="pm-sr-only">
+                  {speedPerHour !== null ? speedPerHour.toFixed(1) : '—'}
+                </span>
+              </>
+            ) : speedPerHour !== null ? (
+              speedPerHour.toFixed(1)
+            ) : (
+              '—'
+            )}
             {speedPerHour !== null ? <span style={{ fontSize: '0.95rem' }}> 份/时</span> : null}
           </span>
           <span className="pm-mini-hint tabular-nums">节拍目标 {targetSpeed.toFixed(1)} 份/小时</span>
@@ -167,7 +215,9 @@ export function StatsView({
 
         <svg className="pm-chart-svg" viewBox={`0 0 ${CHART_W} ${CHART_H}`} role="img" aria-label="最近 7 天完成数量趋势图">
           {gridSteps.map((step) => {
-            const y = PAD_TOP + chartInnerH * (1 - step);
+            const y = isDotMatrix
+              ? dotYBottom - (dotYBottom - dotYTop) * step
+              : PAD_TOP + chartInnerH * (1 - step);
             const labelVal = Math.round(maxCount * step);
             return (
               <g key={step}>
@@ -199,8 +249,16 @@ export function StatsView({
             const fill = bar.isToday
               ? 'var(--m3-primary)'
               : isSelected
-                ? 'var(--m3-secondary)'
-                : 'var(--m3-primary-container)';
+                ? isDotMatrix
+                  ? 'var(--m3-on-surface)'
+                  : 'var(--m3-secondary)'
+                : isDotMatrix
+                  ? 'var(--m3-on-surface-variant)'
+                  : 'var(--m3-primary-container)';
+
+            const startX = bar.cx - ((dotCols - 1) * dotStepX) / 2;
+            const labelY = isDotMatrix ? dotYTop - 25 : bar.y - 8;
+
             return (
               <g
                 key={bar.dateKey}
@@ -225,18 +283,38 @@ export function StatsView({
                   height={chartInnerH + 48}
                   fill="transparent"
                 />
-                <rect
-                  x={bar.x}
-                  y={bar.y}
-                  width={barW}
-                  height={bar.h}
-                  rx={Math.min(12, bar.h / 2)}
-                  fill={fill}
-                  style={{ transition: 'fill 180ms ease, height 280ms ease, y 280ms ease' }}
-                />
+                {isDotMatrix ? (
+                  <g>
+                    {Array.from({ length: dotRows }, (_, r) =>
+                      Array.from({ length: dotCols }, (_, c) => {
+                        const lit = r < bar.litRows;
+                        return (
+                          <circle
+                            key={`${r}_${c}`}
+                            cx={startX + c * dotStepX}
+                            cy={dotYBottom - r * dotStepY}
+                            r={dotR}
+                            fill={lit ? fill : 'var(--m3-outline-variant)'}
+                            opacity={lit ? 1 : 0.32}
+                          />
+                        );
+                      })
+                    )}
+                  </g>
+                ) : (
+                  <rect
+                    x={bar.x}
+                    y={bar.y}
+                    width={barW}
+                    height={bar.h}
+                    rx={Math.min(12, bar.h / 2)}
+                    fill={fill}
+                    style={{ transition: 'fill 180ms ease, height 280ms ease, y 280ms ease' }}
+                  />
+                )}
                 <text
                   x={bar.cx}
-                  y={bar.y - 8}
+                  y={labelY}
                   textAnchor="middle"
                   fontSize="12"
                   fontWeight={isSelected || bar.isToday ? '800' : '600'}
@@ -271,8 +349,9 @@ export function StatsView({
           <path
             d={trendPath}
             fill="none"
-            stroke="var(--m3-tertiary)"
-            strokeWidth="2.5"
+            stroke={isDotMatrix ? 'var(--m3-primary)' : 'var(--m3-tertiary)'}
+            strokeWidth={isDotMatrix ? '2' : '2.5'}
+            strokeDasharray={isDotMatrix ? '3 5' : undefined}
             strokeLinecap="round"
             opacity="0.88"
             pointerEvents="none"
@@ -283,7 +362,7 @@ export function StatsView({
               cx={bar.cx}
               cy={bar.lineY}
               r={idx === selectedDayIdx ? 4.5 : 3}
-              fill="var(--m3-tertiary)"
+              fill={isDotMatrix ? 'var(--m3-primary)' : 'var(--m3-tertiary)'}
               stroke="var(--m3-surface-low)"
               strokeWidth="2"
               pointerEvents="none"

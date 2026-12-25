@@ -4,14 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#78b99a" />
-    <meta name="description" content="用于高频重复性工作的轻量级循环节拍计时器，支持静默/通知/声音模式、零漂移时间戳计时与本地统计。" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="节拍器" />
+    <meta name="description" content="用于高频重复性工作的轻量级循环节拍计时器，支持静默/通知/声音模式、零漂移时间戳计时、Nothing 点阵主题与本地统计。" />
     <title>工作节拍器</title>
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='20' fill='%231d5943'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%23d4f2e2' stroke-width='6' stroke-dasharray='86 34' stroke-linecap='round' transform='rotate(-90 32 32)'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23f5d08a'/%3E%3C/svg%3E"
-    />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
     <script>
       (function () {
         try {
@@ -26,6 +27,10 @@
               window.matchMedia &&
               window.matchMedia('(prefers-color-scheme: dark)').matches);
           root.dataset.theme = isDark ? 'dark' : 'light';
+          root.dataset.style = data.style === 'dotmatrix' ? 'dotmatrix' : 'expressive';
+          if (data.dotAccent === 'red' || data.dotAccent === 'mono') {
+            root.dataset.dotAccent = data.dotAccent;
+          }
           var tokens = isDark ? data.dark : data.light;
           if (tokens && typeof tokens === 'object') {
             for (var key in tokens) {
