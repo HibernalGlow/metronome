@@ -3,12 +3,23 @@ import {
   type AlertMode,
   type NotificationStatus,
   getNotificationStatus,
-  playSoftChime,
   requestNotificationPermission,
   sendTestSystemNotification,
 } from '../core/alerts';
 import { MAX_PERIOD_MS, MIN_PERIOD_MS } from '../core/engine';
 import type { PwaInstallState } from '../core/pwa';
+import {
+  SOUND_LIMITS,
+  SOUND_PRESETS,
+  SOUND_WAVEFORMS,
+  type SoundParams,
+  type SoundPresetId,
+  formatPitchNote,
+  getEffectiveSoundParams,
+  getSoundPreset,
+  isSoundCustomized,
+  playSoundPreset,
+} from '../core/soundSynth';
 import type { Settings } from '../core/storage';
 import {
   COLOR_PRESETS,
@@ -18,7 +29,7 @@ import {
   type VisualStyle,
 } from '../core/theme';
 import { formatClockTime, formatPeriodLabel } from '../core/time';
-import { IconDownload, IconTrash, IconUpload } from './Icons';
+import { IconDownload, IconReset, IconTrash, IconUpload, IconVolume } from './Icons';
 
 interface SettingsViewProps {
   settings: Settings;
@@ -119,12 +130,20 @@ export function SettingsView({
   };
 
   const handleTestNotif = async () => {
-    const res = await sendTestSystemNotification('工作节拍器测试通知', '测试成功。每轮结束时将发送类似静音提醒，不会播放声音。');
+    const bodyText = settings.notifySilent
+      ? '测试成功。每轮结束时将发送静音系统通知，不会播放铃声。'
+      : '测试成功。每轮结束时将发送带系统默认提示铃声的普通通知。';
+    const res = await sendTestSystemNotification(
+      '工作节拍器测试通知',
+      bodyText,
+      settings.notifySilent
+    );
     const currentStatus = getNotificationStatus();
     setNotifStatus(currentStatus);
     if (res.ok) {
+      const modeTag = settings.notifySilent ? '静音' : '带系统铃声';
       onNotifyToast(
-        '测试通知已发送',
+        `测试通知已发送（${modeTag}）`,
         res.via === 'sw'
           ? '已通过 Service Worker 投递到系统通知中心'
           : '已通过页面通知接口发送；若未弹窗请检查系统免打扰或浏览器通知开关'
@@ -142,13 +161,57 @@ export function SettingsView({
     }
   };
 
+  const activeSoundPreset = getSoundPreset(settings.soundPreset);
+  const activeSoundParams = getEffectiveSoundParams(settings.soundPreset, settings.soundConfigs);
+  const activeSoundCustomized = isSoundCustomized(settings.soundPreset, settings.soundConfigs);
+
+  const previewSound = (
+    presetId: SoundPresetId = settings.soundPreset,
+    params: SoundParams = getEffectiveSoundParams(presetId, settings.soundConfigs),
+    volume: number = settings.soundVolume
+  ) => {
+    const ok = playSoundPreset(presetId, params, volume);
+    if (!ok) {
+      onNotifyToast('当前环境无法播放音频');
+    }
+    return ok;
+  };
+
+  const updateActiveSoundParam = (patch: Partial<SoundParams>, auditionNow: boolean = false) => {
+    const id = settings.soundPreset;
+    const prevOverride = settings.soundConfigs[id] ?? {};
+    const nextMerged = getEffectiveSoundParams(id, {
+      ...settings.soundConfigs,
+      [id]: { ...prevOverride, ...patch },
+    });
+    const nextConfigs = {
+      ...settings.soundConfigs,
+      [id]: { ...prevOverride, ...patch },
+    };
+    onUpdateSettings({ soundConfigs: nextConfigs });
+    if (auditionNow) {
+      previewSound(id, nextMerged, settings.soundVolume);
+    }
+  };
+
+  const resetActiveSoundParams = () => {
+    const id = settings.soundPreset;
+    const nextConfigs = { ...settings.soundConfigs };
+    delete nextConfigs[id];
+    onUpdateSettings({ soundConfigs: nextConfigs });
+    previewSound(id, activeSoundPreset.defaults, settings.soundVolume);
+    onNotifyToast(`已恢复「${activeSoundPreset.name}」默认参数`);
+  };
+
   const handleTestCurrentAlert = () => {
     if (settings.alertMode === 'notify') {
       void handleTestNotif();
       return;
     }
     if (settings.alertMode === 'sound') {
-      onNotifyToast(playSoftChime(settings.soundVolume) ? '提示音测试完成' : '当前环境无法播放音频');
+      if (previewSound(settings.soundPreset, activeSoundParams, settings.soundVolume)) {
+        onNotifyToast(`已试听「${activeSoundPreset.name}」`);
+      }
       return;
     }
     onNotifyToast('当前是静默模式', '切换到通知或声音模式后可测试提醒');
@@ -264,12 +327,12 @@ export function SettingsView({
                 {
                   id: 'notify' as AlertMode,
                   title: '通知模式',
-                  body: '每轮结束发送静音系统通知，不播放声音，需主动授权通知权限。',
+                  body: '每轮结束发送系统通知，可在下方切换静音通知或带系统默认提示铃声的普通通知（需授权权限）。',
                 },
                 {
                   id: 'sound' as AlertMode,
                   title: '声音模式',
-                  body: '每轮结束播放一次短促柔和提示音（约 0.12 秒），非持续闹铃。',
+                  body: '每轮结束播放一次可定制短促提示音（支持 8 种音效与音高/时长/波形微调），非持续闹铃。',
                 },
               ] as const
             ).map((opt) => (
@@ -294,6 +357,26 @@ export function SettingsView({
               <h3 className="pm-alert-test-title">提醒测试区</h3>
               <p className="pm-setting-desc">立即验证当前提醒模式。系统通知需要浏览器允许此站点发送通知。</p>
             </div>
+            <div className="pm-switch-row pm-notif-sound-row">
+              <div>
+                <div className="pm-notif-switch-label">通知附带系统提示铃声</div>
+                <p className="pm-setting-desc">
+                  {settings.notifySilent
+                    ? '当前：静音通知（仅显示横幅，不播放系统提示音）'
+                    : '当前：普通通知（使用操作系统默认通知提示铃声）'}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!settings.notifySilent}
+                aria-label="通知附带系统提示铃声开关"
+                className="pm-switch"
+                onClick={() => onUpdateSettings({ notifySilent: !settings.notifySilent })}
+              >
+                <span className="pm-switch-thumb" />
+              </button>
+            </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
               <button type="button" className="pm-tonal-pill" onClick={handleTestCurrentAlert}>测试当前模式</button>
               <span className="pm-status-chip" data-status={notifStatus === 'granted' ? 'running' : 'idle'}>
@@ -305,37 +388,289 @@ export function SettingsView({
                 </button>
               ) : null}
               <button type="button" className="pm-tonal-pill" onClick={handleTestNotif}>测试系统通知</button>
+              <button
+                type="button"
+                className="pm-tonal-pill"
+                onClick={() => {
+                  if (previewSound(settings.soundPreset, activeSoundParams, settings.soundVolume)) {
+                    onNotifyToast(`已试听「${activeSoundPreset.name}」`);
+                  }
+                }}
+              >
+                <IconVolume />
+                <span>试听音效（{activeSoundPreset.name}）</span>
+              </button>
             </div>
             {notifStatus === 'denied' ? <p className="pm-setting-desc">权限已被浏览器拒绝。请在地址栏的站点设置中将通知改为允许。</p> : null}
             {notifStatus === 'unsupported' ? <p className="pm-setting-desc">此浏览器不提供网页系统通知，应用内提示仍可使用。</p> : null}
           </div>
+        </div>
 
-          {settings.alertMode === 'sound' ? (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', alignItems: 'center' }}>
-              <label className="pm-field" style={{ flexDirection: 'row', alignItems: 'center', gap: '10px' }}>
-                <span className="tabular-nums">音量 {Math.round(settings.soundVolume * 100)}%</span>
+        {/* 自定义音效与试听 */}
+        <div className="pm-setting-card">
+          <div className="pm-sound-header">
+            <div>
+              <h2 className="pm-card-title">自定义音效与试听</h2>
+              <p className="pm-setting-desc">
+                内置 8 种本地合成音效（零外部音频文件）。点选即可试听，每种音效的音高、时长、连击、波形等参数独立保存。
+              </p>
+            </div>
+            {settings.alertMode !== 'sound' ? (
+              <button
+                type="button"
+                className="pm-tonal-pill pm-sound-enable-btn"
+                onClick={() => {
+                  onUpdateSettings({ alertMode: 'sound' });
+                  previewSound(settings.soundPreset, activeSoundParams, settings.soundVolume);
+                  onNotifyToast('已切换为声音模式', `当前音效：${activeSoundPreset.name}`);
+                }}
+              >
+                <IconVolume />
+                <span>切换为声音模式</span>
+              </button>
+            ) : (
+              <span className="pm-status-chip" data-status="running">
+                <span className="pm-status-dot" />
+                <span>声音模式已启用</span>
+              </span>
+            )}
+          </div>
+
+          <div className="pm-sound-grid" role="radiogroup" aria-label="提示音预设选择">
+            {SOUND_PRESETS.map((preset) => {
+              const selected = settings.soundPreset === preset.id;
+              const customized = isSoundCustomized(preset.id, settings.soundConfigs);
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className="pm-sound-card"
+                  onClick={() => {
+                    onUpdateSettings({ soundPreset: preset.id });
+                    const params = getEffectiveSoundParams(preset.id, settings.soundConfigs);
+                    previewSound(preset.id, params, settings.soundVolume);
+                  }}
+                >
+                  <span className="pm-sound-card-head">
+                    <span className="pm-sound-card-name">{preset.name}</span>
+                    <span className="pm-sound-tag">{preset.tag}</span>
+                  </span>
+                  <span className="pm-sound-card-desc">{preset.description}</span>
+                  <span className="pm-sound-card-foot">
+                    <span className="pm-sound-meta tabular-nums">
+                      {getEffectiveSoundParams(preset.id, settings.soundConfigs).frequencyHz} Hz
+                      {customized ? ' · 已调校' : ''}
+                    </span>
+                    <IconVolume width={15} height={15} />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="pm-sound-studio">
+            <div className="pm-sound-studio-head">
+              <div>
+                <h3 className="pm-alert-test-title">参数微调 · {activeSoundPreset.name}</h3>
+                <p className="pm-setting-desc tabular-nums">
+                  {activeSoundParams.frequencyHz} Hz（{formatPitchNote(activeSoundParams.frequencyHz)}） ·{' '}
+                  {activeSoundParams.durationMs} ms · {activeSoundParams.repeat} 次
+                  {activeSoundParams.repeat > 1 ? ` · 间隔 ${activeSoundParams.intervalMs} ms` : ''}
+                </p>
+              </div>
+              <div className="pm-sound-studio-actions">
+                <button
+                  type="button"
+                  className="pm-tonal-pill pm-sound-preview-btn"
+                  onClick={() => {
+                    previewSound(settings.soundPreset, activeSoundParams, settings.soundVolume);
+                  }}
+                >
+                  <IconVolume />
+                  <span>试听当前配置</span>
+                </button>
+                <button
+                  type="button"
+                  className="pm-tonal-pill"
+                  disabled={!activeSoundCustomized}
+                  onClick={resetActiveSoundParams}
+                >
+                  <IconReset width={16} height={16} />
+                  <span>恢复默认</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="pm-param-grid">
+              <div className="pm-param-item">
+                <div className="pm-param-head">
+                  <label htmlFor="pm-sound-volume">全局音量</label>
+                  <span className="pm-param-val tabular-nums">{Math.round(settings.soundVolume * 100)}%</span>
+                </div>
                 <input
-                  className="pm-slider"
+                  id="pm-sound-volume"
+                  className="pm-slider pm-slider-full"
                   type="range"
                   min={0.05}
                   max={1}
                   step={0.05}
                   value={settings.soundVolume}
                   onChange={(e) => onUpdateSettings({ soundVolume: Number(e.target.value) })}
+                  onPointerUp={() => previewSound()}
+                  onKeyUp={() => previewSound()}
                 />
-              </label>
-              <button
-                type="button"
-                className="pm-tonal-pill"
-                onClick={() => {
-                  const ok = playSoftChime(settings.soundVolume);
-                  if (!ok) onNotifyToast('当前环境无法播放音频');
-                }}
-              >
-                试听提示音
-              </button>
+              </div>
+
+              <div className="pm-param-item">
+                <div className="pm-param-head">
+                  <label htmlFor="pm-sound-freq">音高频率</label>
+                  <span className="pm-param-val tabular-nums">
+                    {activeSoundParams.frequencyHz} Hz · {formatPitchNote(activeSoundParams.frequencyHz)}
+                  </span>
+                </div>
+                <input
+                  id="pm-sound-freq"
+                  className="pm-slider pm-slider-full"
+                  type="range"
+                  min={SOUND_LIMITS.frequencyHz.min}
+                  max={SOUND_LIMITS.frequencyHz.max}
+                  step={SOUND_LIMITS.frequencyHz.step}
+                  value={activeSoundParams.frequencyHz}
+                  onChange={(e) => updateActiveSoundParam({ frequencyHz: Number(e.target.value) })}
+                  onPointerUp={() => previewSound()}
+                  onKeyUp={() => previewSound()}
+                />
+              </div>
+
+              <div className="pm-param-item">
+                <div className="pm-param-head">
+                  <label htmlFor="pm-sound-duration">提示时长</label>
+                  <span className="pm-param-val tabular-nums">{activeSoundParams.durationMs} ms</span>
+                </div>
+                <input
+                  id="pm-sound-duration"
+                  className="pm-slider pm-slider-full"
+                  type="range"
+                  min={SOUND_LIMITS.durationMs.min}
+                  max={SOUND_LIMITS.durationMs.max}
+                  step={SOUND_LIMITS.durationMs.step}
+                  value={activeSoundParams.durationMs}
+                  onChange={(e) => updateActiveSoundParam({ durationMs: Number(e.target.value) })}
+                  onPointerUp={() => previewSound()}
+                  onKeyUp={() => previewSound()}
+                />
+              </div>
+
+              <div className="pm-param-item">
+                <div className="pm-param-head">
+                  <span>连击次数</span>
+                  <span className="pm-param-val tabular-nums">{activeSoundParams.repeat} 次</span>
+                </div>
+                <div className="pm-connected-group pm-connected-compact" role="group" aria-label="连击次数">
+                  {([1, 2, 3] as const).map((cnt) => (
+                    <button
+                      key={cnt}
+                      type="button"
+                      className="pm-connected-btn"
+                      aria-pressed={activeSoundParams.repeat === cnt}
+                      onClick={() => updateActiveSoundParam({ repeat: cnt }, true)}
+                    >
+                      {cnt} 次
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pm-param-item" data-disabled={activeSoundParams.repeat === 1 ? 'true' : 'false'}>
+                <div className="pm-param-head">
+                  <label htmlFor="pm-sound-interval">连击间隔</label>
+                  <span className="pm-param-val tabular-nums">
+                    {activeSoundParams.repeat === 1 ? '单次无需间隔' : `${activeSoundParams.intervalMs} ms`}
+                  </span>
+                </div>
+                <input
+                  id="pm-sound-interval"
+                  className="pm-slider pm-slider-full"
+                  type="range"
+                  min={SOUND_LIMITS.intervalMs.min}
+                  max={SOUND_LIMITS.intervalMs.max}
+                  step={SOUND_LIMITS.intervalMs.step}
+                  disabled={activeSoundParams.repeat === 1}
+                  value={activeSoundParams.intervalMs}
+                  onChange={(e) => updateActiveSoundParam({ intervalMs: Number(e.target.value) })}
+                  onPointerUp={() => previewSound()}
+                  onKeyUp={() => previewSound()}
+                />
+              </div>
+
+              <div className="pm-param-item">
+                <div className="pm-param-head">
+                  <span>波形音色</span>
+                  <span className="pm-param-val">
+                    {SOUND_WAVEFORMS.find((w) => w.id === activeSoundParams.waveform)?.label}
+                  </span>
+                </div>
+                <div className="pm-connected-group pm-connected-compact" role="group" aria-label="波形音色">
+                  {SOUND_WAVEFORMS.map((wf) => (
+                    <button
+                      key={wf.id}
+                      type="button"
+                      className="pm-connected-btn"
+                      aria-pressed={activeSoundParams.waveform === wf.id}
+                      onClick={() => updateActiveSoundParam({ waveform: wf.id }, true)}
+                    >
+                      {wf.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pm-param-item">
+                <div className="pm-param-head">
+                  <label htmlFor="pm-sound-brightness">泛音亮度</label>
+                  <span className="pm-param-val tabular-nums">
+                    {Math.round(activeSoundParams.brightness * 100)}%
+                  </span>
+                </div>
+                <input
+                  id="pm-sound-brightness"
+                  className="pm-slider pm-slider-full"
+                  type="range"
+                  min={SOUND_LIMITS.brightness.min}
+                  max={SOUND_LIMITS.brightness.max}
+                  step={SOUND_LIMITS.brightness.step}
+                  value={activeSoundParams.brightness}
+                  onChange={(e) => updateActiveSoundParam({ brightness: Number(e.target.value) })}
+                  onPointerUp={() => previewSound()}
+                  onKeyUp={() => previewSound()}
+                />
+              </div>
+
+              <div className="pm-param-item">
+                <div className="pm-param-head">
+                  <label htmlFor="pm-sound-glide">滑音弯音</label>
+                  <span className="pm-param-val tabular-nums">
+                    {activeSoundParams.pitchGlide > 0 ? '+' : ''}
+                    {Math.round(activeSoundParams.pitchGlide * 100)}%
+                  </span>
+                </div>
+                <input
+                  id="pm-sound-glide"
+                  className="pm-slider pm-slider-full"
+                  type="range"
+                  min={SOUND_LIMITS.pitchGlide.min}
+                  max={SOUND_LIMITS.pitchGlide.max}
+                  step={SOUND_LIMITS.pitchGlide.step}
+                  value={activeSoundParams.pitchGlide}
+                  onChange={(e) => updateActiveSoundParam({ pitchGlide: Number(e.target.value) })}
+                  onPointerUp={() => previewSound()}
+                  onKeyUp={() => previewSound()}
+                />
+              </div>
             </div>
-          ) : null}
+          </div>
         </div>
 
         {/* 主题与外观 */}

@@ -5,6 +5,12 @@ import {
   clampPeriodMs,
   createInitialTimerState,
 } from './engine';
+import {
+  type SoundConfigMap,
+  type SoundPresetId,
+  sanitizeSoundConfigs,
+  sanitizeSoundPresetId,
+} from './soundSynth';
 import type { ColorPresetId, DotAccentId, ThemeMode, VisualStyle } from './theme';
 import { getLocalDateKey } from './time';
 
@@ -14,6 +20,9 @@ export interface Settings {
   periodMs: number;
   alertMode: AlertMode;
   soundVolume: number;
+  notifySilent: boolean;
+  soundPreset: SoundPresetId;
+  soundConfigs: SoundConfigMap;
   themeMode: ThemeMode;
   visualStyle: VisualStyle;
   dotAccent: DotAccentId;
@@ -76,6 +85,9 @@ export function createDefaultSettings(): Settings {
     periodMs: DEFAULT_PERIOD_MS,
     alertMode: 'silent',
     soundVolume: 0.45,
+    notifySilent: true,
+    soundPreset: 'chime',
+    soundConfigs: {},
     themeMode: 'system',
     visualStyle: 'expressive',
     dotAccent: 'red',
@@ -123,6 +135,9 @@ function sanitizeSettings(raw: unknown): Settings {
       typeof obj.soundVolume === 'number' && Number.isFinite(obj.soundVolume)
         ? Math.max(0.05, Math.min(1, obj.soundVolume))
         : def.soundVolume,
+    notifySilent: typeof obj.notifySilent === 'boolean' ? obj.notifySilent : def.notifySilent,
+    soundPreset: sanitizeSoundPresetId(obj.soundPreset),
+    soundConfigs: sanitizeSoundConfigs(obj.soundConfigs),
     themeMode: obj.themeMode && validThemes.includes(obj.themeMode) ? obj.themeMode : def.themeMode,
     visualStyle:
       obj.visualStyle && validStyles.includes(obj.visualStyle) ? obj.visualStyle : def.visualStyle,

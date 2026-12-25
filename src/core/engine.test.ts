@@ -17,6 +17,13 @@ import {
   getBucketCount,
   parseAndApplyBackup,
 } from './storage';
+import {
+  SOUND_PRESETS,
+  formatPitchNote,
+  isSoundCustomized,
+  playSoundPreset,
+  sanitizeSoundConfigs,
+} from './soundSynth';
 import { generateDotMatrixTokens } from './dotMatrixTheme';
 import { formatCountdown, getLocalDateKey, splitRangeByLocalDay } from './time';
 
@@ -249,5 +256,190 @@ describe('AlertEngine silent guarantee & Storage backup', () => {
       expect(legacyRestored.data.settings.visualStyle).toBe('expressive');
       expect(legacyRestored.data.settings.dotAccent).toBe('red');
     }
+  });
+});
+
+describe('Custom Web Audio Sound Synthesizer & Persistence', () => {
+  it('formats standard musical pitch notes accurately', () => {
+    expect(formatPitchNote(440)).toBe('A4');
+    expect(formatPitchNote(659.25)).toBe('E5');
+    expect(formatPitchNote(1046.5)).toBe('C6');
+  });
+
+  it('synthesizes all 8 presets cleanly and respects repeat pulse counts', () => {
+    const createParam = () => ({
+      setValueAtTime: vi.fn(),
+      linearRampToValueAtTime: vi.fn(),
+      exponentialRampToValueAtTime: vi.fn(),
+    });
+    const oscStartSpy = vi.fn();
+    const createOscSpy = vi.fn(() => ({
+      type: 'sine',
+      frequency: createParam(),
+      connect: vi.fn(),
+      start: oscStartSpy,
+      stop: vi.fn(),
+    }));
+    const createGainSpy = vi.fn(() => ({
+      gain: createParam(),
+      connect: vi.fn(),
+    }));
+    const createFilterSpy = vi.fn(() => ({
+      type: 'lowpass',
+      frequency: createParam(),
+      Q: createParam(),
+      connect: vi.fn(),
+    }));
+    const mockAudioCtor = vi.fn(() => ({
+      state: 'running',
+      currentTime: 0,
+      destination: {},
+      sampleRate: 44100,
+      resume: vi.fn().mockResolvedValue(undefined),
+      createOscillator: createOscSpy,
+      createGain: createGainSpy,
+      createBiquadFilter: createFilterSpy,
+      createBuffer: vi.fn(() => ({ getChannelData: () => new Float32Array(128) })),
+      createBufferSource: vi.fn(() => ({
+        buffer: null,
+        connect: vi.fn(),
+        start: vi.fn(),
+        stop: vi.fn(),
+      })),
+    }));
+
+    vi.stubGlobal('window', { AudioContext: mockAudioCtor });
+    vi.stubGlobal('AudioContext', mockAudioCtor);
+
+    for (const preset of SOUND_PRESETS) {
+      oscStartSpy.mockClear();
+      const ok = playSoundPreset(preset.id, preset.defaults, 0.5);
+      expect(ok).toBe(true);
+      expect(oscStartSpy.mock.calls.length).toBeGreaterThanOrEqual(preset.defaults.repeat);
+    }
+
+    // Override repeat to 3 on tick and verify 3 pulses fire
+    oscStartSpy.mockClear();
+    expect(playSoundPreset('tick', { repeat: 3, durationMs: 35, intervalMs: 70 }, 0.6)).toBe(true);
+    expect(oscStartSpy.mock.calls.length).toBe(3);
+
+    vi.unstubAllGlobals();
+  });
+
+  it('sanitizes per-sound overrides and preserves them across backups', () => {
+    const cleaned = sanitizeSoundConfigs({
+      glyph: { frequencyHz: 99999, durationMs: 2, brightness: 5, pitchGlide: -3, waveform: 'bad' as unknown as 'sine' },
+      chime: { frequencyHz: 660 }, // identical to default -> dropped
+      unknownPreset: { frequencyHz: 500 },
+    });
+    expect(cleaned.chime).toBeUndefined();
+    expect((cleaned as Record<string, unknown>).unknownPreset).toBeUndefined();
+    expect(cleaned.glyph?.frequencyHz).toBe(2400);
+    expect(cleaned.glyph?.durationMs).toBe(25);
+    expect(cleaned.glyph?.brightness).toBe(1);
+    expect(cleaned.glyph?.pitchGlide).toBe(-0.6);
+    expect(cleaned.glyph?.waveform).toBeUndefined();
+    expect(isSoundCustomized('glyph', cleaned)).toBe(true);
+    expect(isSoundCustomized('chime', cleaned)).toBe(false);
+
+    const base = {
+      timer: createInitialTimerState(120_000),
+      settings: {
+        ...createDefaultSettings(),
+        alertMode: 'sound' as const,
+        soundPreset: 'bell' as const,
+        soundConfigs: { bell: { frequencyHz: 480, durationMs: 520, repeat: 2 as const } },
+      },
+      daily: {},
+      records: [],
+      updatedAt: 2000,
+    };
+    const payload = buildBackupPayload(base);
+    const restored = parseAndApplyBackup(JSON.stringify(payload), { ...base, settings: createDefaultSettings() }, 'replace');
+    expect(restored.ok).toBe(true);
+    if (restored.ok) {
+      expect(restored.data.settings.soundPreset).toBe('bell');
+      expect(restored.data.settings.soundConfigs.bell?.frequencyHz).toBe(480);
+      expect(restored.data.settings.soundConfigs.bell?.durationMs).toBe(520);
+      expect(restored.data.settings.soundConfigs.bell?.repeat).toBe(2);
+    }
+
+    const legacyRaw = JSON.stringify({
+      app: 'productivity-metronome',
+      version: 1,
+      settings: { periodMs: 120_000, alertMode: 'sound', soundVolume: 0.4 },
+      daily: {},
+      records: [],
+    });
+    const legacyRestored = parseAndApplyBackup(legacyRaw, base, 'replace');
+    expect(legacyRestored.ok).toBe(true);
+    if (legacyRestored.ok) {
+      expect(legacyRestored.data.settings.soundPreset).toBe('chime');
+      expect(legacyRestored.data.settings.soundConfigs).toEqual({});
+    }
+  });
+
+  it('forwards notifySilent flag accurately to SW and page Notification APIs', async () => {
+    const audioSpy = vi.fn();
+    const showNotifSpy = vi.fn().mockResolvedValue(undefined);
+    const pageNotifSpy = vi.fn().mockImplementation(() => ({ close: vi.fn() }));
+    Object.assign(pageNotifSpy, { permission: 'granted' });
+    const getRegSpy = vi
+      .fn()
+      .mockResolvedValueOnce({ active: {}, showNotification: showNotifSpy })
+      .mockResolvedValueOnce({ active: {}, showNotification: showNotifSpy })
+      .mockResolvedValueOnce(null);
+
+    vi.stubGlobal('AudioContext', audioSpy);
+    vi.stubGlobal('Notification', pageNotifSpy);
+    vi.stubGlobal('window', { Notification: pageNotifSpy, setTimeout });
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration: getRegSpy } });
+
+    await sendTestSystemNotification('静音测试', '内容', true);
+    expect(showNotifSpy).toHaveBeenLastCalledWith(
+      '静音测试',
+      expect.objectContaining({ silent: true })
+    );
+
+    await dispatchRoundAlert({
+      mode: 'notify',
+      soundVolume: 0.5,
+      notifySilent: false,
+      roundNumber: 3,
+      todayCount: 3,
+    });
+    expect(showNotifSpy).toHaveBeenLastCalledWith(
+      '已完成第 3 轮',
+      expect.objectContaining({ silent: false })
+    );
+
+    await sendTestSystemNotification('回退测试', '内容', false);
+    expect(pageNotifSpy).toHaveBeenLastCalledWith(
+      '回退测试',
+      expect.objectContaining({ silent: false })
+    );
+    expect(audioSpy).not.toHaveBeenCalled();
+
+    vi.unstubAllGlobals();
+
+    const base = {
+      timer: createInitialTimerState(120_000),
+      settings: { ...createDefaultSettings(), notifySilent: false },
+      daily: {},
+      records: [],
+      updatedAt: 3000,
+    };
+    const payload = buildBackupPayload(base);
+    const restored = parseAndApplyBackup(JSON.stringify(payload), { ...base, settings: createDefaultSettings() }, 'replace');
+    expect(restored.ok).toBe(true);
+    if (restored.ok) expect(restored.data.settings.notifySilent).toBe(false);
+
+    const legacy = parseAndApplyBackup(
+      JSON.stringify({ app: 'productivity-metronome', version: 1, settings: { alertMode: 'notify' }, daily: {}, records: [] }),
+      base,
+      'replace'
+    );
+    expect(legacy.ok).toBe(true);
+    if (legacy.ok) expect(legacy.data.settings.notifySilent).toBe(true);
   });
 });

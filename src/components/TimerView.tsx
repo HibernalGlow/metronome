@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { AlertMode } from '../core/alerts';
 import { type TimerState, getTimerSnapshot } from '../core/engine';
+import { type SoundPresetId, getSoundPreset } from '../core/soundSynth';
 import type { VisualStyle } from '../core/theme';
 import { formatAvgDuration, formatCountdown, formatDurationCompact, formatPeriodLabel } from '../core/time';
 import {
@@ -36,6 +37,8 @@ interface TimerViewProps {
   timerRef: React.MutableRefObject<TimerState>;
   timerState: TimerState;
   alertMode: AlertMode;
+  notifySilent: boolean;
+  soundPreset: SoundPresetId;
   visualStyle: VisualStyle;
   todayCount: number;
   todayBaseActiveMs: number;
@@ -54,6 +57,8 @@ export function TimerView({
   timerRef,
   timerState,
   alertMode,
+  notifySilent,
+  soundPreset,
   visualStyle,
   todayCount,
   todayBaseActiveMs,
@@ -364,7 +369,13 @@ export function TimerView({
 
           <button type="button" className="pm-summary-pill" onClick={onOpenSettings}>
             <span>
-              当前：{ALERT_MODE_LABELS[alertMode]} · 每轮 {formatPeriodLabel(snap.periodMs)}
+              当前：
+              {alertMode === 'sound'
+                ? `声音（${getSoundPreset(soundPreset).name}）`
+                : alertMode === 'notify'
+                  ? `通知（${notifySilent ? '静音' : '带铃声'}）`
+                  : ALERT_MODE_LABELS[alertMode]}{' '}
+              · 每轮 {formatPeriodLabel(snap.periodMs)}
             </span>
             <IconChevronRight />
           </button>

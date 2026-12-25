@@ -1907,6 +1907,246 @@ html[data-style="dotmatrix"] .pm-dial-center {
 }
 
 /* ==========================================================================
+   自定义音效与参数微调工作台
+   ========================================================================== */
+.pm-sound-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pm-sound-enable-btn,
+.pm-sound-preview-btn {
+  background: var(--m3-primary);
+  color: var(--m3-on-primary);
+}
+
+.pm-sound-enable-btn:hover:not(:disabled),
+.pm-sound-preview-btn:hover:not(:disabled) {
+  background: var(--m3-primary);
+  opacity: 0.92;
+}
+
+.pm-sound-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (min-width: 760px) {
+  .pm-sound-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.pm-sound-card {
+  text-align: left;
+  border: none;
+  border-radius: 22px;
+  padding: 14px 14px 12px;
+  background: var(--m3-surface-container);
+  color: var(--m3-on-surface);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  transition:
+    background-color 200ms var(--ease-standard),
+    color 200ms var(--ease-standard),
+    border-radius 320ms var(--spring-spatial),
+    transform 240ms var(--spring-fast);
+}
+
+.pm-sound-card:hover {
+  background: var(--m3-surface-high);
+}
+
+.pm-sound-card:active {
+  transform: scale(0.97);
+}
+
+.pm-sound-card[aria-checked="true"] {
+  background: var(--m3-primary-container);
+  color: var(--m3-on-primary-container);
+  border-radius: 26px;
+}
+
+.pm-sound-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pm-sound-card-name {
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.pm-sound-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  opacity: 0.88;
+  white-space: nowrap;
+}
+
+.pm-sound-card-desc {
+  font-size: 0.78rem;
+  line-height: 1.4;
+  opacity: 0.78;
+}
+
+.pm-sound-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+  opacity: 0.82;
+}
+
+.pm-sound-card-foot svg {
+  flex-shrink: 0;
+}
+
+.pm-sound-meta {
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pm-notif-sound-row {
+  padding: 12px 0;
+  border-top: 1px solid color-mix(in srgb, var(--m3-outline-variant) 75%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--m3-outline-variant) 75%, transparent);
+}
+
+.pm-notif-switch-label {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--m3-on-surface);
+  margin-bottom: 2px;
+}
+
+.pm-sound-studio {
+  background: var(--m3-surface-container);
+  border-radius: 24px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pm-sound-studio-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pm-sound-studio-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.pm-param-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px 22px;
+}
+
+@media (min-width: 640px) {
+  .pm-param-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.pm-param-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pm-param-item[data-disabled="true"] {
+  opacity: 0.48;
+}
+
+.pm-param-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--m3-on-surface);
+}
+
+.pm-param-val {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--m3-on-surface-variant);
+  white-space: nowrap;
+}
+
+.pm-slider-full {
+  width: 100%;
+  margin: 4px 0;
+}
+
+.pm-connected-compact .pm-connected-btn {
+  min-height: 38px;
+  padding: 0 12px;
+  font-size: 0.84rem;
+  flex: 1 1 0;
+}
+
+html[data-style="dotmatrix"] .pm-sound-card {
+  border-radius: 16px;
+  border: 1px solid var(--m3-outline-variant);
+  background: var(--m3-surface-container);
+  color: var(--m3-on-surface);
+}
+
+html[data-style="dotmatrix"] .pm-sound-card[aria-checked="true"] {
+  border-radius: 16px;
+  background: var(--m3-primary-container);
+  color: var(--m3-on-primary-container);
+  border-color: var(--m3-primary);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--m3-primary) 45%, transparent);
+}
+
+html[data-style="dotmatrix"] .pm-sound-meta,
+html[data-style="dotmatrix"] .pm-sound-tag,
+html[data-style="dotmatrix"] .pm-param-val {
+  font-family: var(--font-mono);
+}
+
+html[data-style="dotmatrix"] .pm-sound-studio {
+  border-radius: 18px;
+  border: 1px dashed var(--m3-outline);
+  background: var(--m3-surface-container);
+}
+
+html[data-style="dotmatrix"] .pm-sound-enable-btn,
+html[data-style="dotmatrix"] .pm-sound-preview-btn {
+  border-color: var(--m3-primary);
+  background: var(--m3-primary);
+  color: var(--m3-on-primary);
+}
+
+/* ==========================================================================
    减少动态效果支持
    ========================================================================== */
 @media (prefers-reduced-motion: reduce) {

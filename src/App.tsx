@@ -15,6 +15,7 @@ import {
 } from './core/engine';
 import { startHeartbeat } from './core/heartbeat';
 import { usePwaInstall } from './core/pwa';
+import { getEffectiveSoundParams } from './core/soundSynth';
 import {
   type AppDataState,
   type CompletionRecord,
@@ -221,6 +222,9 @@ export default function App() {
         void dispatchRoundAlert({
           mode: cur.settings.alertMode,
           soundVolume: cur.settings.soundVolume,
+          notifySilent: cur.settings.notifySilent,
+          soundPreset: cur.settings.soundPreset,
+          soundConfig: getEffectiveSoundParams(cur.settings.soundPreset, cur.settings.soundConfigs),
           roundNumber: lastRound.roundNumber,
           todayCount,
           catchUpCount: result.completedRounds.length,
@@ -652,6 +656,8 @@ export default function App() {
             timerRef={timerRef}
             timerState={data.timer}
             alertMode={data.settings.alertMode}
+            notifySilent={data.settings.notifySilent}
+            soundPreset={data.settings.soundPreset}
             visualStyle={data.settings.visualStyle}
             todayCount={todayCount}
             todayBaseActiveMs={todayBaseActiveMs}
